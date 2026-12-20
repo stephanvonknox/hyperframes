@@ -273,7 +273,12 @@ export function PropertyPanelFlat({
     onAddGsapProperty &&
     onAddGsapAnimation
       ? {
-          onAddAnimation: onAddGsapAnimation,
+          onAddAnimation: (method: "to" | "from" | "set" | "fromTo") => onAddGsapAnimation(method),
+          onAddMotionPreset: (
+            preset: import("./studioMotionTypes").StudioMotionPreset,
+            duration: number,
+            stagger: number,
+          ) => onAddGsapAnimation("fromTo", preset, duration, stagger),
           onUpdateProperty: onUpdateGsapProperty,
           onUpdateMeta: onUpdateGsapMeta,
           onDeleteAnimation: onDeleteGsapAnimation,

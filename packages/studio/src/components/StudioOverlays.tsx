@@ -4,6 +4,8 @@ import { AskAgentModal } from "./AskAgentModal";
 import { StudioToast } from "./StudioToast";
 import { StudioFeedbackCard } from "./feedback/StudioFeedbackCard";
 import { buildAgentContextPreview } from "./editor/domEditingAgentPrompt";
+import { StudioChatbot } from "./StudioChatbot";
+import { StudioQuickStart } from "./StudioQuickStart";
 import type { useDomEditSession } from "../hooks/useDomEditSession";
 import type { useToast } from "../hooks/useToast";
 
@@ -42,6 +44,8 @@ export const StudioOverlays = memo(function StudioOverlays({
 }: StudioOverlaysProps) {
   return (
     <>
+      <StudioQuickStart />
+      <StudioChatbot />
       {lintModal !== null && (
         <LintModal
           findings={lintModal}

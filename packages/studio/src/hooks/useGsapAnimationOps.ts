@@ -5,6 +5,7 @@ import {
 } from "../utils/studioFileMutationCoordinator";
 import type { Composition } from "@hyperframes/sdk";
 import type { DomEditSelection } from "../components/editor/domEditingTypes";
+import type { StudioMotionPreset } from "../components/editor/studioMotionTypes";
 import { roundTo3 } from "../utils/rounding";
 import {
   sdkGsapTweenPersist,
@@ -120,10 +121,28 @@ export function useGsapAnimationOps({
       selection: DomEditSelection,
       method: "to" | "from" | "set" | "fromTo",
       _currentTime?: number,
+      preset?: StudioMotionPreset,
+      presetDuration?: number,
+      presetStagger?: number,
     ) => {
       const address = ensureElementAddressable(selection);
-      const { autoId } = address;
+      let autoId = address.autoId;
       let selector = address.selector;
+      if (
+        preset &&
+        (presetStagger ?? 0) > 0 &&
+        !selection.id &&
+        selection.selector?.startsWith(".")
+      ) {
+        try {
+          if (selection.element.ownerDocument.querySelectorAll(selection.selector).length > 1) {
+            selector = selection.selector;
+            autoId = undefined;
+          }
+        } catch {
+          // Keep the unique selector from ensureElementAddressable for invalid selectors.
+        }
+      }
 
       if (autoId) {
         const pid = projectIdRef.current;
@@ -148,13 +167,50 @@ export function useGsapAnimationOps({
       const elStart = Number.parseFloat(selection.dataAttributes?.start ?? "0") || 0;
       const elDuration = Number.parseFloat(selection.dataAttributes?.duration ?? "1") || 1;
       const position = roundTo3(elStart);
-      const duration = roundTo3(elDuration);
+      const duration = roundTo3(
+        preset ? Math.min(Math.max(0.2, presetDuration ?? 0.6), elDuration) : elDuration,
+      );
       const toDefaults: Record<string, Record<string, number>> = {
         from: { opacity: 0 },
         to: { x: 0, y: 0, opacity: 1 },
         set: { opacity: 1 },
         fromTo: { x: 0, y: 0, opacity: 1 },
       };
+      const presetValues: Record<
+        StudioMotionPreset,
+        { from: Record<string, number>; to: Record<string, number>; ease: string }
+      > = {
+        "fade-up": {
+          from: { y: 28, opacity: 0 },
+          to: { y: 0, opacity: 1 },
+          ease: "expo.out",
+        },
+        "slide-left": {
+          from: { x: 36, opacity: 0 },
+          to: { x: 0, opacity: 1 },
+          ease: "power4.out",
+        },
+        "scale-pop": {
+          from: { scale: 0.9, opacity: 0 },
+          to: { scale: 1, opacity: 1 },
+          ease: "back.out(1.2)",
+        },
+        "rotate-in": {
+          from: { rotation: -7, scale: 0.96, opacity: 0 },
+          to: { rotation: 0, scale: 1, opacity: 1 },
+          ease: "power3.out",
+        },
+      };
+      const motion = preset ? presetValues[preset] : undefined;
+      const properties = { ...(motion?.to ?? toDefaults[method] ?? { opacity: 1 }) };
+      const ease = motion?.ease ?? "power2.out";
+      const stagger =
+        preset && selector.startsWith(".") ? Math.min(0.5, Math.max(0, presetStagger ?? 0)) : 0;
+      if (stagger > 0) properties.stagger = stagger;
+      const fromProperties = motion?.from ?? (method === "fromTo" ? { opacity: 0 } : undefined);
+      const label = preset
+        ? `Add ${preset.replaceAll("-", " ")} motion`
+        : `Add GSAP ${method} animation`;
 
       // After an id write (autoId) the SDK session has not reloaded the file yet,
       // so persisting its serialization would drop the new id.
@@ -163,16 +219,16 @@ export function useGsapAnimationOps({
         const spec = {
           method,
           position,
-          ...(method !== "set" ? { duration, ease: "power2.out" as const } : {}),
-          properties: toDefaults[method] ?? { opacity: 1 },
-          ...(method === "fromTo" ? { fromProperties: { opacity: 0 } } : {}),
+          ...(method !== "set" ? { duration, ease } : {}),
+          properties,
+          ...(fromProperties ? { fromProperties } : {}),
         };
         const handled = await sdkGsapTweenPersist(
           targetPath,
           { kind: "add", target: selection.hfId, spec },
           sdkSession,
           sdkDeps,
-          { label: `Add GSAP ${method} animation` },
+          { label },
         );
         if (cutoverCommittedOrThrow(handled)) return;
       }
@@ -185,11 +241,11 @@ export function useGsapAnimationOps({
           method,
           position,
           duration: method === "set" ? undefined : duration,
-          ease: method === "set" ? undefined : "power2.out",
-          properties: toDefaults[method] ?? { opacity: 1 },
-          fromProperties: method === "fromTo" ? { opacity: 0 } : undefined,
+          ease: method === "set" ? undefined : ease,
+          properties,
+          fromProperties,
         },
-        { label: `Add GSAP ${method} animation`, softReload: true },
+        { label, softReload: true },
       );
     },
     [

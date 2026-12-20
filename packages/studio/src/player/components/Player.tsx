@@ -574,7 +574,11 @@ export const Player = forwardRef<HTMLIFrameElement, PlayerProps>(
             <div className="flex flex-col items-center gap-3">
               <HyperframesLoader
                 title="Preparing preview assets"
-                detail="Waiting for media and motion assets before playback starts."
+                detail={
+                  assetWaitLong
+                    ? "Some media is taking longer to load. Continue anyway to enter the editor while assets finish loading."
+                    : "Waiting for this composition’s media and motion assets before playback starts."
+                }
                 size={56}
               />
               {assetWaitLong && (
@@ -582,8 +586,9 @@ export const Player = forwardRef<HTMLIFrameElement, PlayerProps>(
                   type="button"
                   onClick={handleContinueAnyway}
                   className="px-3 py-1.5 text-[11px] rounded-md border border-neutral-700 text-neutral-300 hover:border-neutral-500 hover:bg-neutral-800 transition-colors"
+                  aria-label="Continue to the editor while preview assets finish loading"
                 >
-                  Continue anyway
+                  Continue to editor
                 </button>
               )}
             </div>

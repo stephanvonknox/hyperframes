@@ -10,6 +10,7 @@ import { expect } from "vitest";
 import type { DomEditSelection } from "../components/editor/domEditingTypes";
 import type { PreviewElement } from "../player/lib/previewElements";
 import type { ToolFailure, ToolResult } from "./toolResult";
+import { toolFailure } from "./toolResult";
 import type { StudioLookSnapshot } from "./tools/lookTools";
 import type { SelectionToolDeps } from "./tools/selectionTools";
 import type { StudioAgentToolsDeps } from "./useStudioAgentTools";
@@ -174,6 +175,12 @@ export function studioAgentToolsDeps(
 ): StudioAgentToolsDeps {
   return {
     getSnapshot: () => lookSnapshot(),
+    trimClip: async () => toolFailure("invalid", "clip handle and duration are required"),
+    splitClip: async () => toolFailure("invalid", "clip handle and time are required"),
+    moveClip: async () => toolFailure("invalid", "clip handle and start are required"),
+    deleteClip: async () => toolFailure("invalid", "clip handle is required"),
+    undo: async () => toolFailure("blocked", "there is no edit to undo"),
+    redo: async () => toolFailure("blocked", "there is no edit to redo"),
     preview: documentPreview(() => null),
     buildSelection: async () => null,
     applySelection: () => undefined,

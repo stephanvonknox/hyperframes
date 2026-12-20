@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import type { GsapAnimation } from "@hyperframes/core/gsap-parser";
 import type { DomEditSelection } from "../components/editor/domEditing";
+import type { StudioMotionPreset } from "../components/editor/studioMotionTypes";
 import { usePlayerStore } from "../player";
 import { computeCurrentPercentage } from "./gsapDragCommit";
 import {
@@ -59,6 +60,9 @@ export function useGsapSelectionHandlers({
     sel: DomEditSelection,
     method: "to" | "from" | "set" | "fromTo",
     time: number,
+    preset?: StudioMotionPreset,
+    presetDuration?: number,
+    presetStagger?: number,
   ) => Promise<void>;
   addGsapProperty: (sel: DomEditSelection, animId: string, prop: string) => Promise<void>;
   removeGsapProperty: (sel: DomEditSelection, animId: string, prop: string) => Promise<void>;
@@ -235,14 +239,27 @@ export function useGsapSelectionHandlers({
   );
 
   const handleGsapAddAnimation = useCallback(
-    (method: "to" | "from" | "set" | "fromTo", selectionOverride?: DomEditSelection | null) => {
+    (
+      method: "to" | "from" | "set" | "fromTo",
+      selectionOverride?: DomEditSelection | null,
+      preset?: import("../components/editor/studioMotionTypes").StudioMotionPreset,
+      presetDuration?: number,
+      presetStagger?: number,
+    ) => {
       const selection = resolveWriteSelection(selectionOverride);
       if (!selection) return Promise.resolve(false);
       const landed = observeGsapMutation(
-        addGsapAnimation(selection, method, usePlayerStore.getState().currentTime),
+        addGsapAnimation(
+          selection,
+          method,
+          usePlayerStore.getState().currentTime,
+          preset,
+          presetDuration,
+          presetStagger,
+        ),
         selection,
         "add",
-        `Add GSAP ${method} animation`,
+        preset ? `Add ${preset.replaceAll("-", " ")} motion` : `Add GSAP ${method} animation`,
       );
       if (selectionDataAttribute(selection, "data-hf-studio-path-offset") !== null) {
         // The reset owns rollback and the position commit already owns user and

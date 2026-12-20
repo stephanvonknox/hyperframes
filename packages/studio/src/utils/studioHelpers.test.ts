@@ -242,8 +242,12 @@ describe("dropped asset probes", () => {
   const NAME = "assets/50% off #1?'s take.mp4";
   const URL = "/api/projects/demo/preview/assets/50%25%20off%20%231%3F%27s%20take.mp4";
 
-  it("probe a dropped file's length and size at its own URL", async () => {
+  it("uses server-probed duration for long videos and probes their dimensions", async () => {
     vi.useFakeTimers();
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ metadata: { durationSeconds: 1249.559 } }),
+    } as Response);
     const probes: HTMLVideoElement[] = [];
     const createElement = document.createElement.bind(document);
     vi.spyOn(document, "createElement").mockImplementation((tagName, options) => {
@@ -254,9 +258,15 @@ describe("dropped asset probes", () => {
 
     const duration = resolveDroppedAssetDuration("demo", NAME, "video");
     const size = resolveDroppedAssetDimensions("demo", NAME, "video");
-    expect(probes.map((probe) => probe.getAttribute("src"))).toEqual([URL, URL]);
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/projects/demo/media/metadata?path=assets%2F50%25%20off%20%231%3F's%20take.mp4",
+      expect.any(Object),
+    );
+    expect(probes.map((probe) => probe.getAttribute("src"))).toEqual([URL]);
+    await expect(duration).resolves.toBe(1249.56);
     await vi.advanceTimersByTimeAsync(3000);
-    await Promise.all([duration, size]);
+    await size;
+    fetch.mockRestore();
   });
 });
 

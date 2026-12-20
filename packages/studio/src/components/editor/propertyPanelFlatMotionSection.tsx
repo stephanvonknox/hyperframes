@@ -8,6 +8,7 @@ import { CommitField } from "./propertyPanelPrimitives";
 import type { GsapAnimationEditCallbacks } from "./gsapAnimationCallbacks";
 import { deriveElementTiming } from "./propertyPanelFlatTimingDerivation";
 import { GsapAnimationList } from "./GsapAnimationList";
+import type { StudioMotionPreset } from "./studioMotionTypes";
 
 export function FlatTimingRow({
   element,
@@ -117,6 +118,7 @@ export function FlatMotionSection({
   onSetAttribute,
   onSetAttributes,
   onAddAnimation,
+  onAddMotionPreset,
   ...callbacks
 }: {
   element: DomEditSelection;
@@ -128,6 +130,7 @@ export function FlatMotionSection({
   onSetAttribute: (attr: string, value: string) => void | Promise<void>;
   onSetAttributes?: (selection: DomEditSelection, attrs: Record<string, string>) => Promise<void>;
   onAddAnimation: (method: "to" | "from" | "set" | "fromTo") => void;
+  onAddMotionPreset?: (preset: StudioMotionPreset, duration: number, stagger: number) => void;
 } & GsapAnimationEditCallbacks) {
   // Only consume a focus request aimed at the element THIS panel renders (not
   // the store's selectedElementId, which flips synchronously during async
@@ -164,6 +167,7 @@ export function FlatMotionSection({
               elementId={renderedElementId}
               animations={animations}
               onAddAnimation={onAddAnimation}
+              onAddMotionPreset={onAddMotionPreset}
               variant="flat"
             />
           )}

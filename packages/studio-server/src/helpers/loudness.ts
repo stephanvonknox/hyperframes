@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
-import { isAbsolute, relative, resolve } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { isAudibleVideoElement } from "@hyperframes/core/audible-video";
 import { formatAudioGain, MAX_AUDIO_GAIN_DB } from "@hyperframes/core/audio-gain";
@@ -480,6 +482,56 @@ export async function measureAudio(
 ): Promise<LoudnessMeasurement> {
   const track = await probeAudioTrack(file);
   if (!track) throw new Error("no audio stream to measure");
+  if (track.channels > 2) {
+    // Measure the exact stereo layout the renderer writes. FFmpeg's null muxer
+    // does not negotiate a forced stereo layout with ebur128, so `-ac 2` on a
+    // null output still measures the original multichannel signal. Materialize
+    // only the authored source window as temporary stereo PCM, then measure it.
+    const directory = await mkdtemp(join(tmpdir(), "hyperframes-loudness-"));
+    const downmix = join(directory, "downmix.wav");
+    try {
+      await execFileAsync(
+        ffmpegPath,
+        [
+          "-hide_banner",
+          "-nostats",
+          ...(tag.mediaStart > 0 ? ["-ss", String(tag.mediaStart)] : []),
+          ...(tag.duration !== null && tag.duration * (tag.playbackRate ?? 1) > 0
+            ? ["-t", String(tag.duration * (tag.playbackRate ?? 1))]
+            : []),
+          ...mediaInputArgs(file),
+          "-i",
+          file,
+          "-map",
+          `0:a:${track.stream}`,
+          "-vn",
+          "-ac",
+          "2",
+          "-y",
+          downmix,
+        ],
+        {
+          encoding: "utf8",
+          maxBuffer: 16 * 1024 * 1024,
+          timeout: FFMPEG_TIMEOUT_MS,
+          windowsHide: true,
+        },
+      );
+      const result = await execFileAsync(
+        ffmpegPath,
+        loudnessMeasureArgs(downmix, { mediaStart: 0, duration: null }, 0),
+        {
+          encoding: "utf8",
+          maxBuffer: 16 * 1024 * 1024,
+          timeout: FFMPEG_TIMEOUT_MS,
+          windowsHide: true,
+        },
+      );
+      return parseEbur128Summary(result.stderr);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
   const result = await execFileAsync(ffmpegPath, loudnessMeasureArgs(file, tag, track.stream), {
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,

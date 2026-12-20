@@ -4,6 +4,7 @@ import type { DomEditSelection } from "./domEditing";
 import type { ImportedFontAsset } from "./fontAssets";
 import type { GsapAnimationEditCallbacks } from "./gsapAnimationCallbacks";
 import type { CommitDomAttributeBatch } from "../../hooks/domEditCommitTypes";
+import type { StudioMotionPreset } from "./studioMotionTypes";
 
 export interface BackgroundRemovalProgress {
   status: "processing" | "complete" | "failed";
@@ -119,7 +120,12 @@ export interface PropertyPanelProps {
   onUpdateGsapFromProperty?: (animId: string, prop: string, value: number | string) => void;
   onAddGsapFromProperty?: (animId: string, prop: string) => void;
   onRemoveGsapFromProperty?: (animId: string, prop: string) => void;
-  onAddGsapAnimation?: (method: "to" | "from" | "set" | "fromTo") => void;
+  onAddGsapAnimation?: (
+    method: "to" | "from" | "set" | "fromTo",
+    preset?: StudioMotionPreset,
+    duration?: number,
+    stagger?: number,
+  ) => void;
   onSetArcPath?: (
     animId: string,
     config: {

@@ -246,7 +246,9 @@ export const StudioRightPanels = memo(function StudioRightPanels({
         onUpdateGsapFromProperty={handleGsapUpdateFromProperty}
         onAddGsapFromProperty={handleGsapAddFromProperty}
         onRemoveGsapFromProperty={handleGsapRemoveFromProperty}
-        onAddGsapAnimation={handleGsapAddAnimation}
+        onAddGsapAnimation={(method, preset, duration, stagger) =>
+          handleGsapAddAnimation(method, undefined, preset, duration, stagger)
+        }
         onCommitAnimatedProperty={commitAnimatedProperty}
         onCommitAnimatedProperties={commitAnimatedProperties}
         onAddKeyframe={handleGsapAddKeyframe}

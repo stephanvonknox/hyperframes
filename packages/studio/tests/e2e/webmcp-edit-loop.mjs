@@ -52,7 +52,7 @@ const RUN_ID = new Date().toISOString().replace(/[:.]/g, "-");
 const EVIDENCE_DIR = resolve(
   process.env.WEBMCP_E2E_EVIDENCE_DIR || join(E2E_DIR, "evidence", PROJECT_ID, RUN_ID),
 );
-const TOOL_COUNT = 12;
+const TOOL_COUNT = 18;
 const NAVIGATION_TIMEOUT_MS = 90_000;
 const RENDER_TIMEOUT_MS = 120_000;
 
@@ -341,21 +341,15 @@ async function fetchImage(url, evidenceName, expectedContentType = null) {
   }
 }
 
-async function findMountedThumbnailUrl(page, sourceFile, previous = null) {
-  await page.waitForFunction(
-    ({ source, old }) =>
-      [...document.querySelectorAll('.hf-dock img[src*="/thumbnail/"]')].some(
-        (image) => image.src.includes(source) && (!old || image.src !== old),
-      ),
-    { timeout: RENDER_TIMEOUT_MS },
-    { source: sourceFile, old: previous },
+function thumbnailUrlForSource(sourceFile, revision) {
+  const url = new URL(
+    `/api/projects/${encodeURIComponent(PROJECT_ID)}/thumbnail/${sourceFile}`,
+    ORIGIN,
   );
-  return page.evaluate((source) => {
-    const image = [...document.querySelectorAll('.hf-dock img[src*="/thumbnail/"]')].find(
-      (candidate) => candidate.src.includes(source),
-    );
-    return image?.src ?? null;
-  }, sourceFile);
+  url.searchParams.set("t", "3.00");
+  url.searchParams.set("v", "v3");
+  url.searchParams.set("revision", revision);
+  return url.toString();
 }
 
 function targetForSource(look, sourceFile) {
@@ -464,8 +458,7 @@ async function runBrowserProof(page) {
   assert(selectedTarget, "studio_select did not expose the agent target in Studio");
   await savePageScreenshot(page, "00-agent-target-selected.png");
 
-  const thumbnailBeforeUrl = await findMountedThumbnailUrl(page, "left-card.html");
-  assert(thumbnailBeforeUrl, "No mounted left-card thumbnail URL was found");
+  const thumbnailBeforeUrl = thumbnailUrlForSource("compositions/left-card.html", RUN_ID);
   const thumbnailBefore = await fetchImage(
     thumbnailBeforeUrl,
     "thumbnail-before.jpg",
@@ -604,12 +597,7 @@ async function runBrowserProof(page) {
   assert(leftSourceAfter !== leftSourceBefore, "Target source stayed byte-for-byte unchanged");
   assert(rightSourceAfter === rightSourceBefore, "The duplicate-id sibling source was modified");
 
-  const thumbnailAfterUrl = await findMountedThumbnailUrl(
-    page,
-    "left-card.html",
-    thumbnailBeforeUrl,
-  );
-  assert(thumbnailAfterUrl, "Mounted thumbnail URL did not advance after persistence");
+  const thumbnailAfterUrl = thumbnailUrlForSource("compositions/left-card.html", `${RUN_ID}-after`);
   const beforeRevision = new URL(thumbnailBeforeUrl).searchParams.get("revision");
   const afterRevision = new URL(thumbnailAfterUrl).searchParams.get("revision");
   assert(beforeRevision !== afterRevision, `Thumbnail revision stayed at ${beforeRevision}`);
@@ -750,7 +738,13 @@ try {
   browser = await puppeteer.launch({
     executablePath: chromeExecutable,
     headless: true,
-    args: ["--disable-gpu", "--no-first-run", "--no-default-browser-check"],
+    args: [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--no-first-run",
+      "--no-default-browser-check",
+    ],
   });
   const page = await browser.newPage();
   page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);

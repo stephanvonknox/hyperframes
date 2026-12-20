@@ -558,7 +558,10 @@ export const PropertyPanel = memo(function PropertyPanel(props: PropertyPanelPro
               onUpdateFromProperty={onUpdateGsapFromProperty}
               onAddFromProperty={onAddGsapFromProperty}
               onRemoveFromProperty={onRemoveGsapFromProperty}
-              onAddAnimation={onAddGsapAnimation}
+              onAddAnimation={(method) => onAddGsapAnimation(method)}
+              onAddMotionPreset={(preset, duration, stagger) =>
+                onAddGsapAnimation("fromTo", preset, duration, stagger)
+              }
               onSetArcPath={onSetArcPath}
               onUpdateArcSegment={onUpdateArcSegment}
               onUnroll={onUnroll}

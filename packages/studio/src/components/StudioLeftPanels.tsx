@@ -12,6 +12,7 @@ import { isMediaFile } from "../utils/mediaTypes";
 import { useStudioShellContext } from "../contexts/StudioContext";
 import { useFileManagerContext } from "../contexts/FileManagerContext";
 import { getPersistedRenderSettings } from "./renders/renderSettings";
+import type { RenderJob } from "./renders/useRenderQueue";
 
 interface StudioLeftPanelsProps {
   onSelectComposition: (comp: string) => void;
@@ -114,6 +115,7 @@ export const StudioLeftPanels = memo(function StudioLeftPanels({
           <AssetsTab
             projectId={projectId}
             assets={assets}
+            renderJobs={renderQueue.jobs as RenderJob[]}
             onImport={importFiles}
             onDelete={handleDeleteFile}
             onRename={handleRenameFile}

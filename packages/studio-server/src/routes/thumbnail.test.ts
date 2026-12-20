@@ -15,7 +15,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pruneThumbnailCache, registerThumbnailRoutes } from "./thumbnail";
+import {
+  pruneThumbnailCache,
+  registerThumbnailRoutes,
+  resolveThumbnailSeekTime,
+} from "./thumbnail";
 import { PREVIEW_CAPTURE_PARAM } from "./preview";
 import type { StudioApiAdapter } from "../types";
 import { createProjectSignature } from "../helpers/projectSignature.js";
@@ -69,6 +73,49 @@ async function writeComposition(
 }
 
 describe("registerThumbnailRoutes", () => {
+  it("keeps poster captures inside short and offset compositions", () => {
+    expect(
+      resolveThumbnailSeekTime(
+        3,
+        '<main data-composition-id="main" data-start="0" data-duration="0.8"></main>',
+      ),
+    ).toBeCloseTo(0.7);
+    expect(
+      resolveThumbnailSeekTime(
+        0,
+        '<main data-composition-id="main" data-start="2" data-duration="1"></main>',
+      ),
+    ).toBeCloseTo(2.1);
+    expect(
+      resolveThumbnailSeekTime(
+        3,
+        '<main data-composition-id="main" data-start="0" data-duration="10"></main>',
+      ),
+    ).toBe(3);
+    expect(
+      resolveThumbnailSeekTime(
+        3,
+        '<main data-composition-id="main"><div data-start="0" data-duration="0.8"></div></main>',
+      ),
+    ).toBeCloseTo(0.7);
+  });
+
+  it("clamps the generated poster seek time to a short composition", async () => {
+    const adapter = createAdapter();
+    const project = await adapter.resolveProject("demo");
+    if (!project) throw new Error("missing project");
+    writeFileSync(
+      join(project.dir, "index.html"),
+      '<main data-composition-id="main" data-width="1920" data-height="1080" data-duration="0.8"></main>',
+    );
+    const app = new Hono();
+    registerThumbnailRoutes(app, adapter);
+
+    await app.request("http://localhost/projects/demo/thumbnail/index.html?t=3");
+
+    expect(vi.mocked(adapter.generateThumbnail!).mock.calls[0]?.[0].seekTime).toBeCloseTo(0.7);
+  });
+
   it("screenshots the capture variant of the preview document", async () => {
     const adapter = createAdapter();
     await writeComposition(adapter, 1920, 1080);

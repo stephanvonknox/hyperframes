@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loudness } from "@hyperframes/core/audio-analysis";
 import { findFfBinary } from "@hyperframes/parsers/ff-binaries";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { absoluteLoudnessPlan, measureAudio } from "./loudness.js";
 
 const ffmpeg = findFfBinary("ffmpeg");
@@ -42,9 +42,32 @@ function stereoRender(mono: string, volume: number, name: string): string {
   return path;
 }
 
-describe.skipIf(!ffmpeg || !ffprobe)("loudness of a mono clip", () => {
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+/** A 5.1 source with signal on the front and center channels. */
+function multichannelVoice(): string {
+  const path = join(dir, "voice-5.1.wav");
+  run(
+    "-f",
+    "lavfi",
+    "-i",
+    "anoisesrc=color=pink:amplitude=0.2:duration=6:seed=9,highpass=f=120,lowpass=f=3500",
+    "-filter_complex",
+    "[0:a]pan=5.1|FL=0.5*c0|FR=0.5*c0|FC=0.5*c0|LFE=0*c0|BL=0*c0|BR=0*c0[out]",
+    "-map",
+    "[out]",
+    "-ar",
+    String(RATE),
+    path,
+  );
+  return path;
+}
 
+function stereoDownmix(source: string, name: string): string {
+  const path = join(dir, name);
+  run("-i", source, "-ac", "2", path);
+  return path;
+}
+
+describe.skipIf(!ffmpeg || !ffprobe)("loudness of a mono clip", () => {
   // fails without the fix: ffmpeg read the mono clip 3 dB below its own stereo render.
   it("reads the same as its stereo render, in both loudness readers", async () => {
     const mono = monoVoice();
@@ -69,5 +92,21 @@ describe.skipIf(!ffmpeg || !ffprobe)("loudness of a mono clip", () => {
 
     expect(plan.limitedBy).toBeNull();
     expect((await measureAudio(ffmpeg!, rendered, WHOLE_CLIP)).integratedLufs).toBeCloseTo(-16, 0);
+  });
+});
+
+describe.skipIf(!ffmpeg || !ffprobe)("loudness of a multichannel clip", () => {
+  it("measures the stereo downmix that the renderer exports", async () => {
+    const source = multichannelVoice();
+    const rendered = stereoDownmix(source, "voice-stereo.wav");
+    const sourceMeasurement = await measureAudio(ffmpeg!, source, WHOLE_CLIP);
+    const renderedMeasurement = await measureAudio(ffmpeg!, rendered, WHOLE_CLIP);
+
+    expect(
+      Math.abs(sourceMeasurement.integratedLufs - renderedMeasurement.integratedLufs),
+    ).toBeLessThan(0.2);
+    expect(
+      Math.abs(sourceMeasurement.truePeakDbfs - renderedMeasurement.truePeakDbfs),
+    ).toBeLessThan(0.2);
   });
 });

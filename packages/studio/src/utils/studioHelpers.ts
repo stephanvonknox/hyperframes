@@ -357,6 +357,20 @@ export async function resolveDroppedAssetDuration(
 ): Promise<number> {
   if (kind === "image") return DEFAULT_TIMELINE_ASSET_DURATION.image;
 
+  try {
+    const response = await studioApiFetch(mediaMetadataUrl(projectId, assetPath));
+    if (response.ok) {
+      const payload: unknown = await response.json();
+      const metadata = isPlainRecord(payload) ? payload.metadata : undefined;
+      const duration = isPlainRecord(metadata) ? metadata.durationSeconds : undefined;
+      if (typeof duration === "number" && Number.isFinite(duration) && duration > 0) {
+        return roundToCenti(duration);
+      }
+    }
+  } catch {
+    // Keep the browser fallback for older Studio servers without metadata probing.
+  }
+
   const media = document.createElement(kind === "video" ? "video" : "audio");
   media.preload = "metadata";
   media.src = buildProjectApiPath(projectId, `/preview/${encodeUrlPath(assetPath)}`);

@@ -281,6 +281,7 @@ function CompCard({
         ) : !frameUrl ? null : (
           <img
             src={frameUrl}
+            data-thumbnail-url={thumbnailUrl}
             alt=""
             draggable={false}
             decoding="async"

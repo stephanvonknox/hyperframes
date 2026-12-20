@@ -1,6 +1,8 @@
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useRef, useState } from "react";
 import { previewFrameOpaque } from "../../player/lib/previewChannel";
 import { useCaptionStore } from "../store";
+import { buildCaptionModel } from "../parser";
+import { exportSubtitleFile, parseSubtitleFile } from "../subtitleFormats";
 import type { CaptionStyle } from "../types";
 import { CaptionAnimationPanel } from "./CaptionAnimationPanel";
 import { Section, Row, NumberField } from "./shared";
@@ -51,12 +53,65 @@ export const CaptionPropertyPanel = memo(function CaptionPropertyPanel({
   const selectedGroupId = useCaptionStore((s) => s.selectedGroupId);
   const updateSelectedStyle = useCaptionStore((s) => s.updateSelectedStyle);
   const updateGroupStyle = useCaptionStore((s) => s.updateGroupStyle);
+  const setModel = useCaptionStore((s) => s.setModel);
+  const subtitleFileRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<"style" | "animation">("style");
 
   // Resolve effective style for the first selected segment
   const firstSegmentId = selectedSegmentIds.size > 0 ? [...selectedSegmentIds][0] : undefined;
   const firstSegment = model?.segments.get(firstSegmentId ?? "");
+
+  const importSubtitles = useCallback(
+    async (file: File | undefined) => {
+      if (!file || !model) return;
+      const words = parseSubtitleFile(await file.text());
+      if (words.length === 0) {
+        window.alert("No valid SRT or WebVTT subtitle cues were found.");
+        return;
+      }
+      setModel(
+        buildCaptionModel(words, {
+          width: model.width,
+          height: model.height,
+          duration: model.duration,
+          wordsPerGroup: 1,
+        }),
+      );
+    },
+    [model, setModel],
+  );
+
+  const downloadSubtitles = useCallback(
+    (format: "srt" | "vtt") => {
+      if (!model) return;
+      const cues = model.groupOrder.flatMap((groupId) => {
+        const group = model.groups.get(groupId);
+        const segments =
+          group?.segmentIds
+            .map((id) => model.segments.get(id))
+            .filter((segment) => segment !== undefined) ?? [];
+        if (segments.length === 0) return [];
+        return [
+          {
+            text: segments.map((segment) => segment.text).join(" "),
+            start: Math.min(...segments.map((segment) => segment.start)),
+            end: Math.max(...segments.map((segment) => segment.end)),
+          },
+        ];
+      });
+      const blob = new Blob([exportSubtitleFile(cues, format)], {
+        type: format === "srt" ? "application/x-subrip" : "text/vtt",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `subtitles.${format}`;
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+    [model],
+  );
 
   // Find the group that owns the first segment
   let ownerGroupId: string | null = null;
@@ -141,8 +196,51 @@ export const CaptionPropertyPanel = memo(function CaptionPropertyPanel({
   // Empty state — after all hooks
   if (selectedSegmentIds.size === 0) {
     return (
-      <div className="flex items-center justify-center h-full px-4 text-center">
-        <p className="text-xs text-neutral-500">Select caption words to edit their style</p>
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="shrink-0 border-b border-neutral-800 p-2">
+          <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-neutral-500">
+            Subtitle files
+          </div>
+          <div className="flex gap-1">
+            <button
+              type="button"
+              className="rounded border border-neutral-700 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
+              onClick={() => subtitleFileRef.current?.click()}
+            >
+              Import SRT/VTT
+            </button>
+            <button
+              type="button"
+              className="rounded border border-neutral-700 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
+              onClick={() => downloadSubtitles("srt")}
+            >
+              Export SRT
+            </button>
+            <button
+              type="button"
+              className="rounded border border-neutral-700 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
+              onClick={() => downloadSubtitles("vtt")}
+            >
+              Export VTT
+            </button>
+            <input
+              ref={subtitleFileRef}
+              type="file"
+              accept=".srt,.vtt,text/vtt,application/x-subrip"
+              className="hidden"
+              onChange={(event) => {
+                void importSubtitles(event.currentTarget.files?.[0]);
+                event.currentTarget.value = "";
+              }}
+            />
+          </div>
+          <p className="mt-1 text-[10px] text-neutral-600">
+            Import replaces the current caption composition.
+          </p>
+        </div>
+        <div className="flex flex-1 items-center justify-center px-4 text-center">
+          <p className="text-xs text-neutral-500">Select caption words to edit their style</p>
+        </div>
       </div>
     );
   }
@@ -166,6 +264,47 @@ export const CaptionPropertyPanel = memo(function CaptionPropertyPanel({
 
   return (
     <div className="flex flex-col h-full min-h-0">
+      <div className="shrink-0 border-b border-neutral-800 p-2">
+        <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-neutral-500">
+          Subtitle files
+        </div>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            className="rounded border border-neutral-700 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
+            onClick={() => subtitleFileRef.current?.click()}
+          >
+            Import SRT/VTT
+          </button>
+          <button
+            type="button"
+            className="rounded border border-neutral-700 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
+            onClick={() => downloadSubtitles("srt")}
+          >
+            Export SRT
+          </button>
+          <button
+            type="button"
+            className="rounded border border-neutral-700 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
+            onClick={() => downloadSubtitles("vtt")}
+          >
+            Export VTT
+          </button>
+          <input
+            ref={subtitleFileRef}
+            type="file"
+            accept=".srt,.vtt,text/vtt,application/x-subrip"
+            className="hidden"
+            onChange={(event) => {
+              void importSubtitles(event.currentTarget.files?.[0]);
+              event.currentTarget.value = "";
+            }}
+          />
+        </div>
+        <p className="mt-1 text-[10px] text-neutral-600">
+          Import replaces the current caption composition.
+        </p>
+      </div>
       {/* Header */}
       <div className="px-3 py-2 border-b border-neutral-800 shrink-0">
         <div className="flex items-center justify-between mb-1.5">

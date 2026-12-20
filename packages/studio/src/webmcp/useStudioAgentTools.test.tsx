@@ -131,6 +131,12 @@ describe("useStudioAgentTools", () => {
     });
 
     expect(registered.map((tool) => tool.name)).toEqual([
+      "studio_trim_clip",
+      "studio_split_clip",
+      "studio_move_clip",
+      "studio_delete_clip",
+      "studio_undo",
+      "studio_redo",
       "studio_look",
       "studio_select",
       "studio_seek",
@@ -157,7 +163,7 @@ describe("useStudioAgentTools", () => {
     await act(async () => {
       harness = mountTools(studioAgentToolsDeps({ getSnapshot: () => lookSnapshot() }));
     });
-    expect(registerTool).toHaveBeenCalledTimes(12);
+    expect(registerTool).toHaveBeenCalledTimes(18);
 
     await act(async () => {
       harness?.rerenderWith(
@@ -168,7 +174,7 @@ describe("useStudioAgentTools", () => {
       );
     });
 
-    expect(registerTool).toHaveBeenCalledTimes(12);
+    expect(registerTool).toHaveBeenCalledTimes(18);
   });
 
   it("executes against the LATEST deps, not the ones present at registration", async () => {
@@ -189,10 +195,10 @@ describe("useStudioAgentTools", () => {
       );
     });
 
-    const result = await executeFirstRegistered<{
+    const result = await executeRegistered<{
       ok: boolean;
       playhead: number;
-    }>(registered);
+    }>(registered, "studio_look", { limit: 1 });
 
     expect(result.ok).toBe(true);
     expect(result.playhead).toBe(42);
@@ -244,7 +250,7 @@ describe("useStudioAgentTools", () => {
       mountTools(studioAgentToolsDeps({ getSnapshot: () => lookSnapshot() }));
     });
 
-    expect(registerTool).toHaveBeenCalledTimes(12);
+    expect(registerTool).toHaveBeenCalledTimes(18);
   });
 
   it("reports a non-abort registration failure through production telemetry", async () => {
@@ -275,10 +281,10 @@ describe("useStudioAgentTools", () => {
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const result = await executeFirstRegistered<{
+    const result = await executeRegistered<{
       ok: boolean;
       kind: string;
-    }>(registered);
+    }>(registered, "studio_look", { limit: 1 });
 
     expect(result.ok).toBe(false);
     expect(result.kind).toBe("internal");
@@ -390,6 +396,12 @@ describe("useStudioAgentTools", () => {
 
     const writeTools = registered.filter((tool) => tool.annotations?.readOnlyHint === false);
     expect(writeTools.map((tool) => tool.name)).toEqual([
+      "studio_trim_clip",
+      "studio_split_clip",
+      "studio_move_clip",
+      "studio_delete_clip",
+      "studio_undo",
+      "studio_redo",
       "studio_select",
       "studio_seek",
       "studio_set_text",

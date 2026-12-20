@@ -15,15 +15,19 @@ import {
   createReadStream,
   existsSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
   unlinkSync,
+  mkdirSync,
+  renameSync,
+  lstatSync,
 } from "node:fs";
 import { replaceFileAtomically } from "@hyperframes/core/atomic-file";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { resolve, join, basename, relative, sep } from "node:path";
+import { resolve, join, basename, relative, dirname, sep } from "node:path";
 import { readBundleFile } from "./readBundleFile.js";
 import { GSAP_CDN_VERSION } from "@hyperframes/core/gsap-cdn";
 import { GSAP_VENDOR_FILES, resolveGsapVendorDir } from "./gsapVendor.js";
@@ -98,6 +102,7 @@ import {
   inertRefusal,
   refuseOAuthReturn,
 } from "@hyperframes/studio-server";
+import { sameOriginPost } from "@hyperframes/studio-server/request-identity";
 import { encoderJobOptions } from "@hyperframes/studio-server/encoder-options";
 import { isLinkFreeWithinProject } from "@hyperframes/studio-server/safe-path";
 import { resolveAutoProxy } from "../utils/projectConfig.js";
@@ -430,6 +435,8 @@ async function closeThumbnailBrowser(): Promise<void> {
 
 export interface StudioServerOptions {
   projectDir: string;
+  /** Root containing projects that this Studio process may resolve and manage. */
+  projectsRoot?: string;
   /** Display name for the project. Defaults to basename of projectDir. */
   projectName?: string;
   /**
@@ -522,6 +529,7 @@ function createStateFolderBeforeWatching(projectDir: string): void {
 
 export function createStudioServer(options: StudioServerOptions): StudioServer {
   const { projectDir, projectName } = options;
+  const projectsRoot = options.projectsRoot ? resolve(options.projectsRoot) : null;
   const projectId = projectName || basename(projectDir);
   const browserGpuMode = options.browserGpuMode ?? resolveLocalBrowserGpuMode();
   const studioDir = resolveDistDir();
@@ -533,6 +541,24 @@ export function createStudioServer(options: StudioServerOptions): StudioServer {
   // ── CLI adapter for the shared studio API ──────────────────────────────
 
   const project: ResolvedProject = { id: projectId, dir: projectDir, title: projectId };
+  const isSafeProjectName = (id: string) =>
+    id.length > 0 &&
+    id !== "." &&
+    id !== ".." &&
+    !id.includes("/") &&
+    !id.includes("\\") &&
+    !Array.from(id).some((char) => char.charCodeAt(0) < 32);
+  const isProjectDirectory = (dir: string) => {
+    const stat = lstatSync(dir, { throwIfNoEntry: false });
+    if (!stat?.isDirectory() || stat.isSymbolicLink()) return false;
+    const index = join(dir, "index.html");
+    if (!existsSync(index)) return false;
+    try {
+      return readFileSync(index, "utf8").includes("data-composition-id");
+    } catch {
+      return false;
+    }
+  };
   let cachedProjectSignature: string | null = null;
   let cachedOutsideAssets: { allowed: boolean; inputs: Map<string, string> } | null = null;
   let refreshingOutsideAssets: Promise<boolean> | null = null;
@@ -551,18 +577,20 @@ export function createStudioServer(options: StudioServerOptions): StudioServer {
   // Opened on first use, so a server that never serves Studio's history never writes one. A failed open stays off
   // for this run; one another process was holding is tried again on the next request, which no write waits for.
   let ownerWaitMs: number | undefined;
-  const historyUrl = () => {
+  const historyUrl = (ownerProjectDir: string) => {
     const origin = options.origin?.();
-    return origin && `${origin}/api/projects/${encodeURIComponent(projectId)}/history`;
+    return (
+      origin && `${origin}/api/projects/${encodeURIComponent(basename(ownerProjectDir))}/history`
+    );
   };
-  const histories = historyCache(() =>
+  const histories = historyCache((ownerProjectDir) =>
     openProjectHistory({
-      projectDir,
+      projectDir: ownerProjectDir,
       historyRoot:
         options.historyRoot ??
         resolve(process.env.HYPERFRAMES_HISTORY_ROOT || DEFAULT_HISTORY_ROOT),
       ownerWaitMs,
-      ownerUrl: historyUrl(),
+      ownerUrl: historyUrl(ownerProjectDir),
     })
       .then((history) => {
         ownerWaitMs = undefined;
@@ -572,11 +600,10 @@ export function createStudioServer(options: StudioServerOptions): StudioServer {
         console.warn(`[studio] Project history is off: ${terminalText(String(error))}`);
         if (error instanceof HistoryBusyError) ownerWaitMs = 0;
         if (error instanceof HistoryBusyError || error instanceof HistoryClosedError)
-          histories.forget(projectDir);
+          histories.forget(ownerProjectDir);
         return null;
       }),
   );
-  const projectHistory = () => histories.get(projectDir);
   const hostAppOwnsHistory = insideHostApp();
   watcher.addListener((changedPath) => {
     void histories.peek(projectDir)?.then((opened) => opened?.noteChange(changedPath));
@@ -611,7 +638,7 @@ export function createStudioServer(options: StudioServerOptions): StudioServer {
   };
 
   const adapter: PreviewApiAdapter = {
-    history: () => (hostAppOwnsHistory ? null : projectHistory()),
+    history: (ownerProject) => (hostAppOwnsHistory ? null : histories.get(ownerProject.dir)),
     loadSharp: () => loadSharpInBackground("image thumbnails"),
     // Explicit option wins (preview's resolved --proxy/--no-proxy + config);
     // otherwise honor the project's hyperframes.json media.autoProxy so every
@@ -619,12 +646,75 @@ export function createStudioServer(options: StudioServerOptions): StudioServer {
     // configured behavior without its own plumbing.
     autoProxy: options.autoProxy ?? resolveAutoProxy(projectDir, undefined),
 
-    listProjects: () => [project],
+    listProjects: () => {
+      if (!projectsRoot) return [project];
+      return readdirSync(projectsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && isSafeProjectName(entry.name))
+        .filter((entry) => isProjectDirectory(join(projectsRoot, entry.name)))
+        .map((entry) => ({
+          id: entry.name,
+          dir: join(projectsRoot, entry.name),
+          title: entry.name,
+        }));
+    },
+
+    createProject(id: string) {
+      if (!projectsRoot || !isSafeProjectName(id)) throw new Error("Invalid project name");
+      const dir = resolve(projectsRoot, id);
+      if (dirname(dir) !== projectsRoot || existsSync(dir))
+        throw new Error("Project already exists");
+      mkdirSync(dir, { recursive: false });
+      const title = id.replace(/[&<>"']/g, "");
+      writeFileSync(
+        join(dir, "index.html"),
+        `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>html,body{margin:0;width:100%;height:100%;background:#101116;color:#fff;font:600 56px/1.1 system-ui}body{display:grid;place-items:center}</style></head><body><main id="root" data-composition-id="main" data-start="0" data-duration="5" data-width="1920" data-height="1080">${title}</main></body></html>\n`,
+      );
+      return { id, dir, title: id };
+    },
+
+    renameProject(id: string, nextId: string) {
+      if (!projectsRoot || !isSafeProjectName(id) || !isSafeProjectName(nextId))
+        throw new Error("Invalid project name");
+      const source = resolve(projectsRoot, id);
+      const target = resolve(projectsRoot, nextId);
+      if (source === resolve(projectDir))
+        throw new Error("Stop this project’s preview before renaming it");
+      const stat = lstatSync(source, { throwIfNoEntry: false });
+      if (dirname(source) !== projectsRoot || !stat?.isDirectory() || stat.isSymbolicLink())
+        throw new Error("Project not found");
+      if (existsSync(target)) throw new Error("A project with that name already exists");
+      renameSync(source, target);
+      return { id: nextId, dir: target, title: nextId };
+    },
+
+    deleteProject(id: string) {
+      if (!projectsRoot || !isSafeProjectName(id)) throw new Error("Invalid project name");
+      const dir = resolve(projectsRoot, id);
+      if (dir === resolve(projectDir))
+        throw new Error("Stop this project’s preview before deleting it");
+      const stat = lstatSync(dir, { throwIfNoEntry: false });
+      if (dirname(dir) !== projectsRoot || !stat?.isDirectory() || stat.isSymbolicLink())
+        throw new Error("Project not found");
+      rmSync(dir, { recursive: true, force: false });
+    },
 
     // Salted with the running CLI file; keyed with this user's preview token, so a shipped document is never served.
     previewDocuments: previewDocumentStore(projectDir),
 
-    resolveProject: (id: string) => (id === projectId ? project : null),
+    resolveProject: (id: string) => {
+      if (id === projectId) return project;
+      if (!projectsRoot || !isSafeProjectName(id)) return null;
+      const dir = resolve(projectsRoot, id);
+      const stat = lstatSync(dir, { throwIfNoEntry: false });
+      if (
+        dirname(dir) !== projectsRoot ||
+        !stat?.isDirectory() ||
+        stat.isSymbolicLink() ||
+        !isProjectDirectory(dir)
+      )
+        return null;
+      return { id, dir, title: id };
+    },
 
     outsideAssetsAllowed: previewOutsideAssetsAllowed,
 
@@ -713,7 +803,7 @@ export function createStudioServer(options: StudioServerOptions): StudioServer {
     gsapLocalRoot: gsapVendorDir ? GSAP_LOCAL_ROOT : undefined,
     serverOrigin: () => options.origin?.(),
 
-    rendersDir: () => join(projectDir, "renders"),
+    rendersDir: (project) => join(project.dir, "renders"),
 
     startRender(opts): RenderJobState {
       if (shuttingDown) {
@@ -1026,6 +1116,16 @@ export function createStudioServer(options: StudioServerOptions): StudioServer {
   const app = new Hono();
   // Extra hosts from HYPERFRAMES_PREVIEW_ALLOWED_HOSTS (Codespaces, tunnels).
   const allowedHosts = previewAllowedHostsFromEnv();
+  const projectWriteAllowed = (c: Context) =>
+    sameOriginPost({
+      host: c.req.header("host") ?? "",
+      origin: c.req.header("origin"),
+      fetchSite: c.req.header("sec-fetch-site"),
+      proto: c.req.header("x-forwarded-proto") ?? new URL(c.req.url).protocol.slice(0, -1),
+      forwardedProto: c.req.header("x-forwarded-proto"),
+      forwardedHost: c.req.header("x-forwarded-host"),
+      allowedHosts,
+    });
 
   // No Studio route takes an OAuth return, and project script runs on this origin.
   app.use(async function refuseOAuthReturnAtAnyPath(c, next) {
@@ -1223,6 +1323,48 @@ export function createStudioServer(options: StudioServerOptions): StudioServer {
   mountDesktopRoutes(app, projectDir);
   mountShareRoutes(app, projectDir);
   followReceivedRecords(app, projectDir);
+
+  app.post("/api/projects", async (c) => {
+    if (!projectWriteAllowed(c)) return c.json({ error: "forbidden" }, 403);
+    if (!projectsRoot) return c.json({ error: "project management unavailable" }, 501);
+    const body: unknown = await c.req.json().catch(() => null);
+    const id = body && typeof body === "object" ? Reflect.get(body, "id") : null;
+    if (typeof id !== "string") return c.json({ error: "invalid project name" }, 400);
+    try {
+      return c.json({ project: await adapter.createProject(id) }, 201);
+    } catch (error) {
+      return c.json(
+        { error: error instanceof Error ? error.message : "could not create project" },
+        400,
+      );
+    }
+  });
+  app.patch("/api/projects/:id", async (c) => {
+    if (!projectWriteAllowed(c)) return c.json({ error: "forbidden" }, 403);
+    const body: unknown = await c.req.json().catch(() => null);
+    const id = body && typeof body === "object" ? Reflect.get(body, "id") : null;
+    if (typeof id !== "string") return c.json({ error: "invalid project name" }, 400);
+    try {
+      return c.json({ project: await adapter.renameProject(c.req.param("id"), id) });
+    } catch (error) {
+      return c.json(
+        { error: error instanceof Error ? error.message : "could not rename project" },
+        400,
+      );
+    }
+  });
+  app.delete("/api/projects/:id", async (c) => {
+    if (!projectWriteAllowed(c)) return c.json({ error: "forbidden" }, 403);
+    try {
+      await adapter.deleteProject(c.req.param("id"));
+      return c.json({ ok: true });
+    } catch (error) {
+      return c.json(
+        { error: error instanceof Error ? error.message : "could not delete project" },
+        400,
+      );
+    }
+  });
 
   // ── Pre-flight checks for render ────────────────────────────────────────
   // Intercept render requests before they reach the shared API so we can

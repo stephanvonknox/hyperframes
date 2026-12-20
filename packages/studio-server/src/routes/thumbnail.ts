@@ -28,6 +28,39 @@ import { thumbnailPreviewOrigin } from "../helpers/serverOrigin.js";
 const THUMBNAIL_CACHE_VERSION = "v5";
 const THUMBNAIL_MAX_OUTPUT_WIDTH = 240;
 const THUMBNAIL_MAX_OUTPUT_HEIGHT = 135;
+
+/** Keep the requested poster time inside the authored composition's visible interval. */
+export function resolveThumbnailSeekTime(requested: number, html: string): number {
+  const root = html.match(/<[a-z][\w:-]*\b(?=[^>]*\bdata-composition-id\s*=)[^>]*>/i)?.[0];
+  const attribute = (element: string, name: string) => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = new RegExp(`\\b${escaped}\\s*=\\s*(["'])(.*?)\\1`, "i").exec(element);
+    return match?.[2];
+  };
+  const rootDuration = root
+    ? Number.parseFloat(attribute(root, "data-duration") ?? "")
+    : Number.NaN;
+  let start = root
+    ? Number.parseFloat(attribute(root, "data-start") ?? "0")
+    : Number.POSITIVE_INFINITY;
+  let end = Number.isFinite(rootDuration) && rootDuration > 0 ? start + rootDuration : Number.NaN;
+  if (!Number.isFinite(end)) {
+    for (const element of html.matchAll(/<[a-z][\w:-]*\b[^>]*>/gi)) {
+      const duration = Number.parseFloat(attribute(element[0], "data-duration") ?? "");
+      const elementStart = Number.parseFloat(attribute(element[0], "data-start") ?? "0");
+      if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(elementStart)) continue;
+      start = Math.min(start, elementStart);
+      end = Math.max(
+        Number.isFinite(end) ? end : Number.NEGATIVE_INFINITY,
+        elementStart + duration,
+      );
+    }
+  }
+  if (!Number.isFinite(end) || end <= start) return requested;
+  const duration = end - start;
+  const inset = Math.min(0.1, duration / 4);
+  return Math.min(end - inset, Math.max(start + inset, requested));
+}
 const THUMBNAIL_CACHE_MAX_BYTES = 512 * 1024 * 1024;
 const THUMBNAIL_CACHE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const PRUNE_STAT_CONCURRENCY = 16;
@@ -202,7 +235,7 @@ export function registerThumbnailRoutes(
     const url = new URL(c.req.url, `http://${c.req.header("host") || "localhost"}`);
     const rawSeekTime = url.searchParams.get("t");
     const parsedSeekTime = rawSeekTime == null ? Number.NaN : parseFloat(rawSeekTime);
-    const seekTime = Number.isFinite(parsedSeekTime) ? parsedSeekTime : 0.5;
+    const requestedSeekTime = Number.isFinite(parsedSeekTime) ? parsedSeekTime : 0.5;
     const vpWidth = parseInt(url.searchParams.get("w") || "0") || 0;
     const vpHeight = parseInt(url.searchParams.get("h") || "0") || 0;
     const selector = url.searchParams.get("selector") || undefined;
@@ -224,6 +257,7 @@ export function registerThumbnailRoutes(
     let compW = vpWidth || 1920;
     let compH = vpHeight || 1080;
     let sourceMtime = 0;
+    let seekTime = requestedSeekTime;
     // Content-hash the composition HTML into the cache key — ALWAYS, even when
     // explicit w/h are supplied. The old code only read the file when `!vpWidth`,
     // so Studio thumbnail requests (which pass dimensions) kept the source out of
@@ -233,6 +267,7 @@ export function registerThumbnailRoutes(
     let sourceKey = "";
     if (source !== "missing") {
       const html = source.data.toString("utf-8");
+      seekTime = resolveThumbnailSeekTime(requestedSeekTime, html);
       sourceKey = `_${createHash("sha1").update(html).digest("hex").slice(0, 16)}`;
       sourceMtime = Math.round(source.mtimeMs);
       if (!vpWidth) {

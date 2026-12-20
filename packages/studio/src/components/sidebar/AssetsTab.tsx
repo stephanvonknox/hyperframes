@@ -16,11 +16,14 @@ import {
 import { AudioRow } from "./AudioRow";
 import { GlobalAssetsView } from "./GlobalAssetsView";
 import { AssetCard, FontRow } from "./AssetCard";
+import { ProjectOverview } from "./ProjectOverview";
 import { studioApiFetch } from "../../utils/studioApiFetch";
+import type { RenderJob } from "../renders/useRenderQueue";
 
 interface AssetsTabProps {
   projectId: string;
   assets: string[];
+  renderJobs?: RenderJob[];
   onImport?: (files: FileList) => void | Promise<void>;
   onDelete?: (path: string) => void;
   onRename?: (oldPath: string, newPath: string) => void;
@@ -211,6 +214,7 @@ function EmptyState({
 export const AssetsTab = memo(function AssetsTab({
   projectId,
   assets,
+  renderJobs = [],
   onImport,
   onDelete,
   onRename,
@@ -223,7 +227,7 @@ export const AssetsTab = memo(function AssetsTab({
   const [activeFilter, setActiveFilter] = useState<MediaCategory | "all">("all");
   const [usageFilter, setUsageFilter] = useState<"all" | "used" | "unused">("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [viewMode, setViewMode] = useState<"local" | "global">("local");
+  const [viewMode, setViewMode] = useState<"project" | "local" | "global">("project");
   const [manifest, setManifest] = useState<
     Map<string, { description?: string; duration?: number; width?: number; height?: number }>
   >(new Map());
@@ -359,7 +363,7 @@ export const AssetsTab = memo(function AssetsTab({
       <div className="px-4 pt-2.5 pb-1.5 shrink-0">
         {/* Scope toggle */}
         <div className="flex gap-1 mb-2.5 p-0.5 rounded-md bg-panel-input">
-          {(["local", "global"] as const).map((m) => (
+          {(["project", "local", "global"] as const).map((m) => (
             <button
               key={m}
               onClick={() => setViewMode(m)}
@@ -369,7 +373,7 @@ export const AssetsTab = memo(function AssetsTab({
                   : "text-panel-text-3 hover:text-panel-text-1"
               }`}
             >
-              {m === "local" ? "This project" : "All projects"}
+              {m === "project" ? "Project" : m === "local" ? "Assets" : "All projects"}
             </button>
           ))}
         </div>
@@ -464,7 +468,14 @@ export const AssetsTab = memo(function AssetsTab({
       </div>
 
       <div className="flex-1 overflow-y-auto mt-1">
-        {viewMode === "global" ? (
+        {viewMode === "project" ? (
+          <ProjectOverview
+            assets={assets}
+            projectId={projectId}
+            jobs={renderJobs}
+            onAddAssetToTimeline={onAddAssetToTimeline}
+          />
+        ) : viewMode === "global" ? (
           <GlobalAssetsView searchQuery={searchQuery} />
         ) : mediaAssets.length === 0 ? (
           <EmptyState

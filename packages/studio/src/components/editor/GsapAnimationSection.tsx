@@ -4,6 +4,7 @@ import { Film } from "../../icons/SystemIcons";
 import { Section } from "./propertyPanelPrimitives";
 import type { GsapAnimationEditCallbacks } from "./gsapAnimationCallbacks";
 import { GsapAnimationList } from "./GsapAnimationList";
+import type { StudioMotionPreset } from "./studioMotionTypes";
 
 interface GsapAnimationSectionProps extends GsapAnimationEditCallbacks {
   elementId: string;
@@ -11,6 +12,7 @@ interface GsapAnimationSectionProps extends GsapAnimationEditCallbacks {
   multipleTimelines?: boolean;
   unsupportedTimelinePattern?: boolean;
   onAddAnimation: (method: "to" | "from" | "set" | "fromTo") => void;
+  onAddMotionPreset?: (preset: StudioMotionPreset, duration: number, stagger: number) => void;
 }
 
 export const GsapAnimationSection = memo(function GsapAnimationSection({
@@ -19,6 +21,7 @@ export const GsapAnimationSection = memo(function GsapAnimationSection({
   multipleTimelines,
   unsupportedTimelinePattern,
   onAddAnimation,
+  onAddMotionPreset,
   ...callbacks
 }: GsapAnimationSectionProps) {
   return (
@@ -42,6 +45,7 @@ export const GsapAnimationSection = memo(function GsapAnimationSection({
           elementId={elementId}
           animations={animations}
           onAddAnimation={onAddAnimation}
+          onAddMotionPreset={onAddMotionPreset}
           variant="classic"
         />
       )}

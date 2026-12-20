@@ -148,18 +148,17 @@ describe("studioInspect", () => {
     );
   });
 
-  it("does not attribute the selection's animations to a different element", async () => {
-    // Studio only parses animations for the CURRENT selection. Reporting them
-    // against another element would report the wrong element's motion.
+  it("reads the inspected element's animations without changing the current selection", async () => {
     const headline = previewElement('<h1 id="headline">A</h1><p id="body">B</p>', "headline");
     const doc = headline.ownerDocument;
+    const bodyAnimations = [animation({ id: "body-fade", targetSelector: "#body" })];
 
     const result = await studioInspect(
       inspectDeps({
         preview: documentPreview(() => doc),
         getCurrentSelection: () => selectionFor(headline),
-        getGsapDiagnostics: () => ({
-          animations: [animation()],
+        getGsapDiagnostics: (selection) => ({
+          animations: selection?.element.id === "body" ? bodyAnimations : [],
           multipleTimelines: false,
           unsupportedTimelinePattern: false,
         }),
@@ -169,8 +168,8 @@ describe("studioInspect", () => {
 
     const ok = expectOk<StudioInspectResult>(result);
     expect(ok.isCurrentSelection).toBe(false);
-    expect(ok.animations).toEqual([]);
-    expect(ok.animationEditingBlocked).toMatch(/only readable for the current selection/);
+    expect(ok.animations.map((item) => item.animationId)).toEqual(["body-fade"]);
+    expect(ok.animationEditingBlocked).toMatch(/editing diagnostics are only available/);
   });
 
   it("inspects a handle without changing what is selected", async () => {

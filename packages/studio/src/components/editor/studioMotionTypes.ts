@@ -50,6 +50,7 @@ export interface StudioGsapMotion {
 
 export type StudioGsapMotionPreset = "fade-up" | "slide" | "pop";
 export type StudioGsapMotionDirection = "up" | "down" | "left" | "right";
+export type StudioMotionPreset = "fade-up" | "slide-left" | "scale-pop" | "rotate-in";
 
 export const STUDIO_GSAP_EASE_OPTIONS = [
   "none",

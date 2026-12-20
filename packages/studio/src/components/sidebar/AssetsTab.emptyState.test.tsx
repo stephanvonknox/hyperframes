@@ -17,6 +17,13 @@ function chooseFilesButton(container: HTMLElement): HTMLButtonElement | undefine
   );
 }
 
+function showAssets(container: HTMLElement): void {
+  const button = Array.from(container.querySelectorAll("button")).find(
+    (candidate) => candidate.textContent === "Assets",
+  );
+  button?.click();
+}
+
 describe("AssetsTab empty state", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -38,6 +45,7 @@ describe("AssetsTab empty state", () => {
     await act(async () => {
       root.render(<AssetsTab projectId="demo" assets={[]} onImport={vi.fn()} />);
     });
+    await act(async () => showAssets(container));
 
     expect(container.textContent).toContain("Drop media files here or choose files to get started");
     const button = chooseFilesButton(container);
@@ -56,6 +64,7 @@ describe("AssetsTab empty state", () => {
     await act(async () => {
       root.render(<AssetsTab projectId="demo" assets={[]} />);
     });
+    await act(async () => showAssets(container));
 
     expect(container.textContent).toContain("Drop media files here or choose files to get started");
     expect(chooseFilesButton(container)).toBeUndefined();

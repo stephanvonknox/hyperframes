@@ -119,6 +119,11 @@ export interface StudioApiAdapter {
   /** List all available projects. */
   listProjects(): Promise<ResolvedProject[]> | ResolvedProject[];
 
+  /** Optional project management operations, limited by each host to its own project root. */
+  createProject?(id: string): Promise<ResolvedProject> | ResolvedProject;
+  renameProject?(id: string, nextId: string): Promise<ResolvedProject> | ResolvedProject;
+  deleteProject?(id: string): Promise<void> | void;
+
   /** Resolve a project ID (or session ID) to its directory. Returns null if not found. */
   resolveProject(id: string): Promise<ResolvedProject | null> | ResolvedProject | null;
 

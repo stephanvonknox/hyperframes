@@ -40,6 +40,11 @@ vi.mock("../contexts/PanelLayoutContext", () => ({
 }));
 
 vi.mock("../utils/studioTelemetry", () => ({ trackStudioEvent: vi.fn() }));
+vi.mock("../utils/studioApiFetch", () => ({
+  studioApiFetch: vi.fn(
+    async () => new Response(JSON.stringify({ projects: [{ id: "demo" }] }), { status: 200 }),
+  ),
+}));
 // Probes the preview server on mount; covered in OpenInDesktopButton.dom.test.tsx.
 vi.mock("./OpenInDesktopButton", () => ({ OpenInDesktopButton: () => null }));
 
@@ -136,6 +141,15 @@ it("groups Capture and Inspector in one bordered segment, Export outside it", ()
   expect(group).not.toBeNull();
 });
 
+it("keeps the project explorer in the top-right toolbar", () => {
+  const host = mount();
+  const button = query(host, '[aria-label="Current project: demo. Explore projects"]');
+  const header = host.firstElementChild;
+  const right = header?.children[1];
+
+  expect(right?.contains(button)).toBe(true);
+});
+
 it("drops the Capture label below 1000px but keeps its accessible name", () => {
   const host = mount();
   const capture = query(host, '[aria-label="Capture current frame"]');
@@ -210,5 +224,5 @@ it("renders Desktop's HyperFrames mark with a slash divider and project name", (
   expect(logo.textContent).toBe("HyperFrames");
   expect(logo.querySelector("svg")).not.toBeNull();
   const left = logo.parentElement!;
-  expect(left.textContent).toBe("HyperFrames/demo");
+  expect(left.textContent).toBe("HyperFrames/");
 });

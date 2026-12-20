@@ -59,6 +59,63 @@ export function registerProjectRoutes(api: Hono, adapter: StudioApiAdapter): voi
     return c.json({ projects });
   });
 
+  // Host adapters own the project root and enforce path containment. The API validates
+  // names and delegates filesystem changes so browser input never becomes a path.
+  const validProjectId = (id: string) =>
+    id.length > 0 &&
+    id !== "." &&
+    id !== ".." &&
+    !id.includes("/") &&
+    !id.includes("\\") &&
+    !Array.from(id).some((char) => char.charCodeAt(0) < 32);
+
+  api.post("/projects", async (c) => {
+    if (!adapter.createProject) return c.json({ error: "project management unavailable" }, 501);
+    const body: unknown = await c.req.json().catch(() => null);
+    const id = body && typeof body === "object" ? Reflect.get(body, "id") : null;
+    if (typeof id !== "string" || !validProjectId(id))
+      return c.json({ error: "invalid project name" }, 400);
+    try {
+      const project = await adapter.createProject(id);
+      return c.json({ project }, 201);
+    } catch (error) {
+      return c.json(
+        { error: error instanceof Error ? error.message : "could not create project" },
+        400,
+      );
+    }
+  });
+
+  api.patch("/projects/:id", async (c) => {
+    if (!adapter.renameProject) return c.json({ error: "project management unavailable" }, 501);
+    const body: unknown = await c.req.json().catch(() => null);
+    const nextId = body && typeof body === "object" ? Reflect.get(body, "id") : null;
+    if (typeof nextId !== "string" || !validProjectId(nextId))
+      return c.json({ error: "invalid project name" }, 400);
+    try {
+      const project = await adapter.renameProject(c.req.param("id"), nextId);
+      return c.json({ project });
+    } catch (error) {
+      return c.json(
+        { error: error instanceof Error ? error.message : "could not rename project" },
+        400,
+      );
+    }
+  });
+
+  api.delete("/projects/:id", async (c) => {
+    if (!adapter.deleteProject) return c.json({ error: "project management unavailable" }, 501);
+    try {
+      await adapter.deleteProject(c.req.param("id"));
+      return c.json({ ok: true });
+    } catch (error) {
+      return c.json(
+        { error: error instanceof Error ? error.message : "could not delete project" },
+        400,
+      );
+    }
+  });
+
   // Resolve session to project (multi-project mode)
   api.get("/resolve-session/:sessionId", async (c) => {
     if (!adapter.resolveSession) {

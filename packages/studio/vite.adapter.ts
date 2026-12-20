@@ -8,6 +8,10 @@ import {
   writeFileSync,
   realpathSync,
   unlinkSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  lstatSync,
 } from "node:fs";
 import { basename, join, relative, resolve, isAbsolute, sep } from "node:path";
 import type { ViteDevServer } from "vite";
@@ -224,6 +228,46 @@ export function createViteAdapter(
           } satisfies ResolvedProject;
         })
         .sort((a, b) => (a.title ?? "").localeCompare(b.title ?? ""));
+    },
+
+    createProject(id: string) {
+      if (!isServableProjectId(id)) throw new Error("Invalid project name");
+      mkdirSync(dataDir, { recursive: true });
+      const dir = resolve(dataDir, id);
+      if (!isPathWithin(dataDir, dir) || existsSync(dir)) throw new Error("Project already exists");
+      mkdirSync(dir);
+      writeFileSync(
+        join(dir, "index.html"),
+        `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${id.replace(/[&<>"']/g, "")}</title>\n  <style>html,body{margin:0;width:100%;height:100%;background:#101116;color:#fff;font:600 56px/1.1 system-ui}body{display:grid;place-items:center}.clip{width:100%;height:100%;display:grid;place-items:center}</style>\n</head>\n<body>\n  <main class="clip" data-duration="5"><div>${id.replace(/[&<>"']/g, "")}</div></main>\n</body>\n</html>\n`,
+      );
+      return { id, dir, title: id } satisfies ResolvedProject;
+    },
+
+    renameProject(id: string, nextId: string) {
+      if (!isServableProjectId(id) || !isServableProjectId(nextId))
+        throw new Error("Invalid project name");
+      const source = resolve(dataDir, id);
+      const target = resolve(dataDir, nextId);
+      if (!isPathWithin(dataDir, source) || !isPathWithin(dataDir, target))
+        throw new Error("Invalid project path");
+      const stat = lstatSync(source, { throwIfNoEntry: false });
+      if (!stat?.isDirectory() || stat.isSymbolicLink()) throw new Error("Project not found");
+      if (existsSync(target)) throw new Error("A project with that name already exists");
+      renameSync(source, target);
+      signatureCache.forget(source);
+      signatureCache.forget(target);
+      return { id: nextId, dir: target, title: nextId } satisfies ResolvedProject;
+    },
+
+    deleteProject(id: string) {
+      if (!isServableProjectId(id)) throw new Error("Invalid project name");
+      const dir = resolve(dataDir, id);
+      if (!isPathWithin(dataDir, dir) || dir === resolve(dataDir))
+        throw new Error("Invalid project path");
+      const stat = lstatSync(dir, { throwIfNoEntry: false });
+      if (!stat?.isDirectory() || stat.isSymbolicLink()) throw new Error("Project not found");
+      rmSync(dir, { recursive: true, force: false });
+      signatureCache.forget(dir);
     },
 
     // Studio's undo runs on the project's history: opened once per project; a failed open stays off unless the folder

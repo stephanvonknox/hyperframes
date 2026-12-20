@@ -6,6 +6,7 @@ import { usePlayerStore } from "../../player";
 import { isFocusedEaseRequestCurrent } from "../../player/store/keyframeSlice";
 import { AnimationCard } from "./AnimationCard";
 import { GsapAddAnimationControl } from "./GsapAddAnimationControl";
+import type { StudioMotionPreset } from "./studioMotionTypes";
 import {
   type GsapAnimationEditCallbacks,
   withTrackedGsapAnimationCallbacks,
@@ -15,6 +16,7 @@ interface GsapAnimationListProps extends GsapAnimationEditCallbacks {
   elementId: string;
   animations: GsapAnimation[];
   onAddAnimation: (method: "to" | "from" | "set" | "fromTo") => void;
+  onAddMotionPreset?: (preset: StudioMotionPreset, duration: number, stagger: number) => void;
   variant: "classic" | "flat";
 }
 
@@ -23,11 +25,14 @@ export function GsapAnimationList({
   elementId,
   animations,
   onAddAnimation,
+  onAddMotionPreset,
   variant,
   ...callbacks
 }: GsapAnimationListProps) {
   const track = useTrackDesignInput();
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [presetDuration, setPresetDuration] = useState(0.6);
+  const [presetStagger, setPresetStagger] = useState(0);
   const trackedCallbacks = withTrackedGsapAnimationCallbacks(callbacks, track);
   const { focusedEaseSegment, timelineProjectId, timelineSessionEpoch, selectedElementId } =
     usePlayerStore(
@@ -81,6 +86,11 @@ export function GsapAnimationList({
         open={addMenuOpen}
         setOpen={setAddMenuOpen}
         onAddAnimation={onAddAnimation}
+        onAddMotionPreset={onAddMotionPreset}
+        duration={presetDuration}
+        setDuration={setPresetDuration}
+        stagger={presetStagger}
+        setStagger={setPresetStagger}
         track={track}
         variant={variant}
       />

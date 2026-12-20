@@ -1695,6 +1695,9 @@ export async function runEmbeddedMode(
   } = createStudioServer({
     projectDir: dir,
     projectName: pName,
+    ...(process.env.HYPERFRAMES_STUDIO_PROJECTS_ROOT
+      ? { projectsRoot: process.env.HYPERFRAMES_STUDIO_PROJECTS_ROOT }
+      : {}),
     autoProxy: options?.autoProxy,
     browserGpuMode: options?.browserGpuMode,
     origin: () => listening,

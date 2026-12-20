@@ -102,6 +102,48 @@ export interface StudioAgentToolsDeps
     AnimationToolDeps {
   /** Read Studio's current state. Called per tool invocation, never cached. */
   getSnapshot: () => StudioLookSnapshot | Promise<StudioLookSnapshot>;
+  trimClip: (input: {
+    handle?: unknown;
+    start?: unknown;
+    duration?: unknown;
+    playbackStart?: unknown;
+  }) => Promise<ToolResult<Record<string, unknown>>>;
+  splitClip: (input: {
+    handle?: unknown;
+    time?: unknown;
+  }) => Promise<ToolResult<Record<string, unknown>>>;
+  moveClip: (input: {
+    handle?: unknown;
+    start?: unknown;
+    track?: unknown;
+  }) => Promise<ToolResult<Record<string, unknown>>>;
+  deleteClip: (input: { handle?: unknown }) => Promise<ToolResult<Record<string, unknown>>>;
+  undo: () => Promise<ToolResult<Record<string, unknown>>>;
+  redo: () => Promise<ToolResult<Record<string, unknown>>>;
+}
+
+async function readyStudioSnapshot(deps: StudioAgentToolsDeps): Promise<StudioLookSnapshot> {
+  let snapshot = await deps.getSnapshot();
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const sceneReady = snapshot.scene.status === "ready";
+    const timelineReady =
+      snapshot.elements.length > 0 ||
+      (snapshot.scene.status === "ready" && snapshot.scene.items.length === 0);
+    if (sceneReady && timelineReady && snapshot.duration > 0) return snapshot;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    snapshot = await deps.getSnapshot();
+  }
+  if (
+    snapshot.scene.status === "ready" &&
+    snapshot.scene.status === "ready" &&
+    snapshot.scene.items.length > 0 &&
+    snapshot.elements.length === 0
+  ) {
+    throw new Error(
+      "The composition loaded, but its timeline is still initializing. Try again shortly.",
+    );
+  }
+  return snapshot;
 }
 
 /**
@@ -141,6 +183,103 @@ export function buildStudioTools(depsRef: {
 
   return [
     {
+      name: "studio_trim_clip",
+      title: "Trim a timeline clip",
+      description:
+        "Trim a video or audio clip by handle. Pass the new start and duration in seconds.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          handle: { type: "string", description: "Handle returned by studio_look." },
+          start: { type: "number", minimum: 0 },
+          duration: { type: "number", exclusiveMinimum: 0 },
+          playbackStart: { type: "number", minimum: 0 },
+        },
+        required: ["handle", "duration"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: (input): Promise<unknown> =>
+        runToolBody("studio_trim_clip", () =>
+          depsRef.current.trimClip(
+            input as {
+              handle?: unknown;
+              start?: unknown;
+              duration?: unknown;
+              playbackStart?: unknown;
+            },
+          ),
+        ),
+    },
+    {
+      name: "studio_split_clip",
+      title: "Split a timeline clip",
+      description: "Split a clip at a timeline time in seconds.",
+      inputSchema: {
+        type: "object",
+        properties: { handle: { type: "string" }, time: { type: "number", minimum: 0 } },
+        required: ["handle", "time"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: (input) =>
+        runToolBody("studio_split_clip", () =>
+          depsRef.current.splitClip(input as { handle?: unknown; time?: unknown }),
+        ),
+    },
+    {
+      name: "studio_move_clip",
+      title: "Move a timeline clip",
+      description: "Move a clip to a new start time and optional track.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          handle: { type: "string" },
+          start: { type: "number", minimum: 0 },
+          track: { type: "number", minimum: 0 },
+        },
+        required: ["handle", "start"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: (input) =>
+        runToolBody("studio_move_clip", () =>
+          depsRef.current.moveClip(input as { handle?: unknown; start?: unknown; track?: unknown }),
+        ),
+    },
+    {
+      name: "studio_delete_clip",
+      title: "Delete a timeline clip",
+      description: "Delete a clip and create an undoable history entry.",
+      inputSchema: {
+        type: "object",
+        properties: { handle: { type: "string" } },
+        required: ["handle"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: (input) =>
+        runToolBody("studio_delete_clip", () =>
+          depsRef.current.deleteClip(input as { handle?: unknown }),
+        ),
+    },
+    {
+      name: "studio_undo",
+      title: "Undo the last edit",
+      description: "Undo the most recent HyperFrames project edit.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      annotations: { readOnlyHint: false },
+      execute: () => runToolBody("studio_undo", () => depsRef.current.undo()),
+    },
+    {
+      name: "studio_redo",
+      title: "Redo the last undone edit",
+      description: "Redo the most recently undone HyperFrames project edit.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      annotations: { readOnlyHint: false },
+      execute: () => runToolBody("studio_redo", () => depsRef.current.redo()),
+    },
+    {
       name: "studio_look",
       title: "Look at the composition",
       description: STUDIO_LOOK_DESCRIPTION,
@@ -153,7 +292,7 @@ export function buildStudioTools(depsRef: {
       },
       execute: (input): Promise<ToolResult<StudioLook>> =>
         runToolBody("studio_look", async () =>
-          buildStudioLook(await depsRef.current.getSnapshot(), input as StudioLookInput),
+          buildStudioLook(await readyStudioSnapshot(depsRef.current), input as StudioLookInput),
         ),
     },
     {
@@ -334,14 +473,15 @@ export function useStudioAgentTools(deps: StudioAgentToolsDeps): void {
       // The import is async, so the component may already be gone.
       if (controller.signal.aborted) return;
 
-      const report = await registerStudioTools(
-        modelContext,
-        buildStudioTools(depsRef),
-        controller.signal,
-      );
+      const tools = buildStudioTools(depsRef);
+      (window as unknown as Record<string, unknown>).__hyperframesStudioTools = tools;
+      const report = await registerStudioTools(modelContext, tools, controller.signal);
       reportRegistration(report, native !== null);
     })();
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      delete (window as unknown as Record<string, unknown>).__hyperframesStudioTools;
+    };
   }, []);
 }

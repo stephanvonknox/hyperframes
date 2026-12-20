@@ -1,15 +1,22 @@
-import { memo, useContext, type MouseEvent } from "react";
+import { memo, useContext, useEffect, useState, type MouseEvent } from "react";
 import { QuickShare } from "./share/QuickShare";
 import { Camera } from "../icons/SystemIcons";
 import { useStudioShellContext } from "../contexts/StudioContext";
 import { usePanelLayoutContext } from "../contexts/PanelLayoutContext";
 import { trackStudioEvent } from "../utils/studioTelemetry";
-import { Button, buttonBase, buttonSizes, buttonVariants, cn, Tooltip } from "./ui";
+import { Button, buttonBase, buttonSizes, buttonVariants, cn, Menu, MenuItem, Tooltip } from "./ui";
 import { Dock } from "./dock/Dock";
 import { InspectorIcon } from "./icons/InspectorIcon";
 import { OpenInDesktopButton } from "./OpenInDesktopButton";
 import { HyperframesLogo } from "./ui/HyperframesLogo";
 import { ShowThemeToggle, ThemeToggle } from "./ThemeToggle";
+import { studioApiFetch } from "../utils/studioApiFetch";
+import { buildProjectHash } from "../utils/projectRouting";
+
+interface ServedProject {
+  id: string;
+  title?: string;
+}
 
 interface StudioHeaderProps {
   captureFrameHref: string;
@@ -19,7 +26,6 @@ interface StudioHeaderProps {
   capturing?: boolean;
   inspectorButtonActive: boolean;
   inspectorPanelActive: boolean;
-  onExport?: () => void;
   beforeShare?: () => Promise<void>;
 }
 
@@ -46,7 +52,6 @@ export const StudioHeader = memo(function StudioHeader({
   capturing,
   inspectorButtonActive,
   inspectorPanelActive,
-  onExport,
   beforeShare,
 }: StudioHeaderProps) {
   const showThemeToggle = useContext(ShowThemeToggle);
@@ -54,6 +59,53 @@ export const StudioHeader = memo(function StudioHeader({
   const { rightCollapsed, setRightCollapsed, setRightPanelTab } = usePanelLayoutContext();
   const isRendering = renderQueue.isRendering;
   const ffmpegMissing = renderQueue.ffmpegMissing;
+  const [projects, setProjects] = useState<ServedProject[] | null>(null);
+  const [projectsError, setProjectsError] = useState(false);
+  const [projectActionError, setProjectActionError] = useState<string | null>(null);
+
+  const runProjectAction = async (
+    path: string,
+    method: "POST" | "PATCH" | "DELETE",
+    body?: unknown,
+  ) => {
+    setProjectActionError(null);
+    const response = await studioApiFetch(path, {
+      method,
+      ...(body === undefined
+        ? {}
+        : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    const result: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message = result && typeof result === "object" ? Reflect.get(result, "error") : null;
+      throw new Error(typeof message === "string" ? message : "Project action failed");
+    }
+    return result;
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    studioApiFetch("/api/projects")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Could not load projects");
+        const data: unknown = await res.json();
+        const items = data && typeof data === "object" ? Reflect.get(data, "projects") : null;
+        if (!Array.isArray(items)) throw new Error("Invalid project list");
+        const valid = items.filter(
+          (item): item is ServedProject =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            typeof Reflect.get(item, "id") === "string",
+        );
+        if (!cancelled) setProjects(valid);
+      })
+      .catch(() => {
+        if (!cancelled) setProjectsError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="flex items-center justify-between h-10 px-3 bg-surface border-b border-border-strong shrink-0">
@@ -63,7 +115,6 @@ export const StudioHeader = memo(function StudioHeader({
         <span className="text-step-13 text-text-5 select-none" aria-hidden="true">
           /
         </span>
-        <span className="text-step-12 font-medium text-text-1">{projectId}</span>
       </div>
       {/* Right: toolbar buttons */}
       <div className="flex items-center gap-3">
@@ -163,7 +214,7 @@ export const StudioHeader = memo(function StudioHeader({
               ? "FFmpeg is not installed. Opens the Renders panel with the install command."
               : isRendering
                 ? "A render is already in progress"
-                : "Render and export this composition"
+                : "Open export settings for this composition"
           }
           side="bottom"
         >
@@ -175,18 +226,149 @@ export const StudioHeader = memo(function StudioHeader({
               if (isRendering) return;
               setRightPanelTab("renders");
               setRightCollapsed(false);
-              // Without an encoder this render cannot finish, so the click
-              // delivers the user to the prompt that fixes it instead of
-              // queueing a job that exists only to fail. Disabling the button
-              // would leave them staring at a dead control with no route to
-              // the explanation.
-              if (ffmpegMissing) return;
-              onExport?.();
+              // The header opens the settings first. The Renders panel owns the
+              // explicit action that starts an encode.
             }}
           >
-            {isRendering ? "Rendering…" : "Export"}
+            {isRendering ? "Rendering…" : "Export…"}
           </Button>
         </Tooltip>
+        <Menu
+          aria-label="Projects"
+          side="bottom"
+          align="start"
+          trigger={
+            <Button variant="ghost" aria-label={`Current project: ${projectId}. Explore projects`}>
+              <span className="max-w-48 truncate text-step-12 font-medium">{projectId}</span>
+              <span aria-hidden="true" className="text-text-4">
+                ⌄
+              </span>
+            </Button>
+          }
+        >
+          <div className="min-w-60 p-1">
+            <div className="px-2 py-1.5 text-step-10 font-semibold uppercase tracking-wide text-text-4">
+              Projects
+            </div>
+            {projects === null && !projectsError && (
+              <div className="px-2 py-2 text-text-4">Loading projects…</div>
+            )}
+            {projectsError && (
+              <div role="status" className="px-2 py-2 text-text-4">
+                Couldn’t load projects
+              </div>
+            )}
+            {projects?.length === 0 && (
+              <div className="px-2 py-2 text-text-4">No projects available</div>
+            )}
+            {projects?.map((project) => (
+              <MenuItem
+                key={project.id}
+                aria-current={project.id === projectId ? "page" : undefined}
+                onClick={() => {
+                  if (project.id !== projectId) window.location.hash = buildProjectHash(project.id);
+                }}
+              >
+                <span className="truncate">{project.title || project.id}</span>
+                {project.id === projectId && (
+                  <span aria-label="Current project" className="text-accent">
+                    ✓
+                  </span>
+                )}
+              </MenuItem>
+            ))}
+            <div className="my-1 border-t border-border-strong" />
+            <MenuItem
+              onClick={() => {
+                const id = window.prompt("New project name");
+                if (!id?.trim()) return;
+                void runProjectAction("/api/projects", "POST", { id: id.trim() })
+                  .then((result) => {
+                    const project =
+                      result && typeof result === "object" ? Reflect.get(result, "project") : null;
+                    const nextId =
+                      project && typeof project === "object" ? Reflect.get(project, "id") : null;
+                    if (typeof nextId === "string") {
+                      setProjects((current) => [...(current ?? []), { id: nextId }]);
+                      window.location.hash = buildProjectHash(nextId);
+                    }
+                  })
+                  .catch((error: unknown) =>
+                    setProjectActionError(
+                      error instanceof Error ? error.message : "Could not create project",
+                    ),
+                  );
+              }}
+            >
+              <span>＋ New project</span>
+            </MenuItem>
+            {projects?.some((project) => project.id === projectId) && (
+              <>
+                <MenuItem
+                  onClick={() => {
+                    const id = window.prompt("Rename project", projectId);
+                    if (!id?.trim() || id.trim() === projectId) return;
+                    void runProjectAction(
+                      `/api/projects/${encodeURIComponent(projectId)}`,
+                      "PATCH",
+                      { id: id.trim() },
+                    )
+                      .then(() => {
+                        setProjects(
+                          (current) =>
+                            current?.map((project) =>
+                              project.id === projectId ? { id: id.trim() } : project,
+                            ) ?? [],
+                        );
+                        window.location.hash = buildProjectHash(id.trim());
+                      })
+                      .catch((error: unknown) =>
+                        setProjectActionError(
+                          error instanceof Error ? error.message : "Could not rename project",
+                        ),
+                      );
+                  }}
+                >
+                  Rename current project…
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        `Delete “${projectId}” and all files in it? This cannot be undone.`,
+                      )
+                    )
+                      return;
+                    void runProjectAction(
+                      `/api/projects/${encodeURIComponent(projectId)}`,
+                      "DELETE",
+                    )
+                      .then(() => {
+                        setProjects(
+                          (current) => current?.filter((project) => project.id !== projectId) ?? [],
+                        );
+                        const next = projects?.find((project) => project.id !== projectId);
+                        if (next) window.location.hash = buildProjectHash(next.id);
+                        else window.location.reload();
+                      })
+                      .catch((error: unknown) =>
+                        setProjectActionError(
+                          error instanceof Error ? error.message : "Could not delete project",
+                        ),
+                      );
+                  }}
+                >
+                  Delete current project…
+                </MenuItem>
+              </>
+            )}
+            {projectActionError && (
+              <div role="alert" className="max-w-64 px-2 py-2 text-danger-ink">
+                {projectActionError}
+              </div>
+            )}
+          </div>
+        </Menu>
       </div>
     </div>
   );

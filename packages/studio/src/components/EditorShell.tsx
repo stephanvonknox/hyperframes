@@ -303,7 +303,7 @@ function EditorShellBody({
     >
       {/* Renders nothing; exposes Studio's state to an agentic browser. Mounted
           here rather than in App because it needs the DomEdit contexts. */}
-      <StudioAgentTools />
+      <StudioAgentTools onFileDrop={onFileDrop} />
       <Dock.Root projectId={projectId}>
         <Dock.Panel id="preview">
           <PreviewStage projectId={projectId}>
@@ -348,6 +348,19 @@ function EditorShellBody({
         </Dock.Panel>
         {panels}
       </Dock.Root>
+      <div
+        role="status"
+        className="fixed inset-0 z-[120] hidden items-center justify-center bg-surface px-6 text-center max-[700px]:flex"
+      >
+        <div className="max-w-sm rounded-2xl border border-border-strong bg-bg-1 p-6 shadow-2xl">
+          <h1 className="text-lg font-semibold text-text-1">Open Studio on a larger screen</h1>
+          <p className="mt-2 text-sm leading-6 text-text-3">
+            The video canvas, timeline, and editing panels need more room than this screen provides.
+            Your project is safe; open this same address on a desktop or tablet at least 700 px
+            wide.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

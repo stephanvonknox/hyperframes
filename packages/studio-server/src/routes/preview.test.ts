@@ -3773,6 +3773,21 @@ describe("bundled GSAP local root", () => {
     );
   }
 
+  it("serves the template's pinned core locally and preserves authored script settings", async () => {
+    const projectDir = createProjectDir();
+    const source = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js";
+    writeFileSync(
+      join(projectDir, "index.html"),
+      `<!doctype html><html><head><script src="${source}"></script><script defer src="${source}"></script></head><body><div data-composition-id="main"></div></body></html>`,
+    );
+    const html = await (await appForHost(projectDir).request(previewUrl)).text();
+    const document = parseHTML(html).document;
+    expect(document.querySelector("script[data-hf-bundled-gsap-core]")?.getAttribute("src")).toBe(
+      `${localRoot}/gsap@3.15.0/dist/gsap.min.js`,
+    );
+    expect(document.querySelector("script[defer]")?.getAttribute("src")).toBe(source);
+  });
+
   it("loads every GSAP dependency Studio adds from the host's bundled copy", async () => {
     const projectDir = createProjectDir();
     writeMotionProject(projectDir);

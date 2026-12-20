@@ -11,7 +11,11 @@ import { encodeUrlPath } from "@hyperframes/parsers";
 interface UseFileTreeOptions {
   projectId: string | null;
   projectIdRef: React.RefObject<string | null>;
+  startupListing?: ProjectStartupListing | null;
 }
+
+type TreeListing = { files?: string[]; compositions?: string[]; dir?: string };
+export type ProjectStartupListing = { projectId: string; data: TreeListing };
 
 interface FetchedFileTree {
   projectId: string;
@@ -24,8 +28,6 @@ interface FetchedFileTree {
 // Stable references so a mismatched projectId doesn't create a new array every render
 // and defeat useMemo/useCallback deps downstream (e.g. the `assets` memo below).
 const EMPTY_FILE_LIST: string[] = [];
-
-type TreeListing = { files?: string[]; compositions?: string[] };
 
 async function readTreeListing(projectId: string, signal: AbortSignal): Promise<TreeListing> {
   const res = await studioApiFetch(buildProjectApiPath(projectId), { signal });
@@ -42,7 +44,7 @@ function reportRefreshFailure(err: unknown): void {
  * Holds the tree with the `projectId` it was fetched for; exposes empty/not-loaded
  * whenever that id doesn't match the current one, so a switch can't read another project's tree.
  */
-export function useFileTree({ projectId, projectIdRef }: UseFileTreeOptions) {
+export function useFileTree({ projectId, projectIdRef, startupListing }: UseFileTreeOptions) {
   const [fetched, setFetched] = useState<FetchedFileTree | null>(null);
   const current = fetched?.projectId === projectId ? fetched : null;
   const fileTree = current?.fileTree ?? EMPTY_FILE_LIST;
@@ -54,6 +56,21 @@ export function useFileTree({ projectId, projectIdRef }: UseFileTreeOptions) {
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
+    function applyListing(data: TreeListing) {
+      if (cancelled || !projectId) return;
+      setFetched({
+        projectId,
+        loaded: true,
+        fileTree: data.files ?? [],
+        compositionPaths: data.compositions ?? [],
+        projectDir: typeof data.dir === "string" ? data.dir : null,
+      });
+      void captureProjectProvenance(projectId, data.files ?? [], data.compositions ?? []);
+    }
+    if (startupListing?.projectId === projectId) {
+      applyListing(startupListing.data);
+      return;
+    }
     setFetched({ projectId, loaded: false, fileTree: [], compositionPaths: [], projectDir: null });
     studioApiFetch(buildProjectApiPath(projectId))
       // An unresolvable project answers 404 with a JSON body, so without this
@@ -64,19 +81,7 @@ export function useFileTree({ projectId, projectIdRef }: UseFileTreeOptions) {
         if (!r.ok) throw new Error(`tree fetch failed: ${r.status}`);
         return r.json();
       })
-      .then((data: { files?: string[]; dir?: string; compositions?: string[] }) => {
-        if (cancelled) return;
-        setFetched({
-          projectId,
-          loaded: true,
-          fileTree: data.files ?? [],
-          compositionPaths: data.compositions ?? [],
-          projectDir: typeof data.dir === "string" ? data.dir : null,
-        });
-        // Snapshot how this project was made, while the listing is in hand and
-        // the app is still alive. A crash later has no other way to learn it.
-        void captureProjectProvenance(projectId, data.files ?? [], data.compositions ?? []);
-      })
+      .then(applyListing)
       .catch(() => {
         if (!cancelled) {
           setFetched((prev) => (prev?.projectId === projectId ? { ...prev, loaded: true } : prev));
@@ -85,7 +90,7 @@ export function useFileTree({ projectId, projectIdRef }: UseFileTreeOptions) {
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, startupListing]);
 
   const refreshRequestRef = useRef(0);
   const refreshAbortRef = useRef<AbortController | null>(null);

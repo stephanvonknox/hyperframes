@@ -59,6 +59,10 @@ function parseStatus(body: unknown): ProbeResult {
 }
 
 async function probe(): Promise<ProbeResult> {
+  // The standalone Vite Studio does not mount the CLI preview server's
+  // environment endpoint. Keep the status unknown there instead of issuing a
+  // request that can only produce a repeated 404 in the browser console.
+  if (import.meta.env.DEV) return null;
   try {
     const res = await studioApiFetch("/api/environment/ffmpeg");
     return res.ok ? parseStatus(await res.json()) : null;

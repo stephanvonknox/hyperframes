@@ -3,15 +3,17 @@ import { buildProjectHash, parseProjectIdFromHash } from "../utils/projectRoutin
 import { useMountEffect } from "./useMountEffect";
 import { trackStudioEvent } from "../utils/studioTelemetry";
 import { studioApiFetch } from "../utils/studioApiFetch";
+import type { ProjectStartupListing } from "./useFileTree";
 
 interface ServerConnectionState {
   projectId: string | null;
   resolving: boolean;
   waitingForServer: boolean;
+  startupListing: ProjectStartupListing | null;
 }
 
 /**
- * Resolves the active project ID by pinging /api/projects.
+ * Resolves the active project ID against the server.
  *
  * If the hash contains a project ID the server is still contacted — this
  * ensures a dead server (bookmark-reload case) enters the waiting state
@@ -34,12 +36,22 @@ type ProjectHashVerdict = {
   outcome: "ok" | "missing" | "unknown";
   /** HTTP status when the server answered; absent on a rejected request. */
   status?: number;
+  listing?: ProjectStartupListing;
 };
 
 async function resolveHashProject(id: string): Promise<ProjectHashVerdict> {
   try {
     const res = await studioApiFetch(`/api/projects/${encodeURIComponent(id)}`);
-    if (res.ok) return { outcome: "ok", status: res.status };
+    if (res.ok) {
+      const data = await Promise.resolve()
+        .then(() => res.json())
+        .catch(() => null);
+      const listing =
+        data && Array.isArray(data.files) && Array.isArray(data.compositions)
+          ? { projectId: id, data }
+          : undefined;
+      return { outcome: "ok", status: res.status, listing };
+    }
     return { outcome: res.status === 404 ? "missing" : "unknown", status: res.status };
   } catch {
     return { outcome: "unknown" };
@@ -89,13 +101,42 @@ function reportHashVerdict(stage: "mount" | "hashchange", verdict: ProjectHashVe
   });
 }
 
+type StartupResolution = {
+  verdict: ProjectHashVerdict | null;
+  projectId: string | null;
+  listing: ProjectStartupListing | null;
+  replaceHash: boolean;
+};
+
+async function resolveStartupProject(hashProjectId: string | null): Promise<StartupResolution> {
+  const verdict = hashProjectId ? await resolveHashProject(hashProjectId) : null;
+  if (verdict?.outcome === "ok") {
+    return {
+      verdict,
+      projectId: hashProjectId,
+      listing: verdict.listing ?? null,
+      replaceHash: false,
+    };
+  }
+
+  const response = await studioApiFetch("/api/projects");
+  const data = (await response.json()) as { projects?: Array<{ id: string }> };
+  const keepHash = verdict?.outcome === "unknown";
+  return {
+    verdict,
+    projectId: keepHash ? hashProjectId : (data.projects?.[0]?.id ?? null),
+    listing: null,
+    replaceHash: !keepHash,
+  };
+}
+
 export function useServerConnection(): ServerConnectionState {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [resolving, setResolving] = useState(true);
   const [waitingForServer, setWaitingForServer] = useState(false);
+  const [startupListing, setStartupListing] = useState<ProjectStartupListing | null>(null);
 
   useMountEffect(() => {
-    const hashProjectId = parseProjectIdFromHash(window.location.hash);
     let cancelled = false;
     // Explicitly `number` (the DOM return of window.setTimeout) rather than
     // ReturnType<typeof window.setTimeout> — with @types/node present, that infers
@@ -107,48 +148,28 @@ export function useServerConnection(): ServerConnectionState {
       retryTimer = window.setTimeout(tryConnect, 2000);
     }
 
-    function tryConnect() {
-      studioApiFetch("/api/projects")
-        .then((r) => r.json())
-        .then(async (data) => {
-          if (cancelled) return;
-          // A hash project id outlives the project it names — a renamed folder,
-          // or a bookmark from a project that is gone. Trusting it blindly made
-          // every later /api/projects/<id>/... request 404 for the life of the
-          // tab, including the composition read that opens the SDK session, so
-          // every edit fell back to the server path with nothing to show why.
-          // Telemetry after the read-reason split: 120 http_error/404 reads
-          // across 5 users in 24h, ~24 each, never recovering.
-          if (hashProjectId) {
-            const verdict = await resolveHashProject(hashProjectId);
-            if (cancelled) return;
-            reportHashVerdict("mount", verdict);
-            // "unknown" keeps the old behaviour: a transient failure must not
-            // rewrite the user's hash out from under a valid project.
-            if (verdict.outcome !== "missing") {
-              setProjectId(hashProjectId);
-              setWaitingForServer(false);
-              return;
-            }
-          }
-          const first = (data.projects ?? [])[0];
-          if (first) {
-            setProjectId(first.id);
-            setWaitingForServer(false);
-            replaceProjectHash(first.id);
-          } else {
-            scheduleRetry();
-          }
-        })
-        .catch(() => {
-          if (!cancelled) scheduleRetry();
-        })
-        .finally(() => {
-          if (!cancelled) setResolving(false);
-        });
+    async function tryConnect() {
+      const hashProjectId = parseProjectIdFromHash(window.location.hash);
+      try {
+        const resolution = await resolveStartupProject(hashProjectId);
+        if (cancelled || parseProjectIdFromHash(window.location.hash) !== hashProjectId) return;
+        if (resolution.verdict) reportHashVerdict("mount", resolution.verdict);
+        if (!resolution.projectId) {
+          scheduleRetry();
+          return;
+        }
+        setProjectId(resolution.projectId);
+        setStartupListing(resolution.listing);
+        setWaitingForServer(false);
+        if (resolution.replaceHash) replaceProjectHash(resolution.projectId);
+      } catch {
+        if (!cancelled) scheduleRetry();
+      } finally {
+        if (!cancelled) setResolving(false);
+      }
     }
 
-    tryConnect();
+    void tryConnect();
     return () => {
       cancelled = true;
       if (retryTimer !== null) clearTimeout(retryTimer);
@@ -173,12 +194,14 @@ export function useServerConnection(): ServerConnectionState {
         if (parseProjectIdFromHash(window.location.hash) !== next) return;
         reportHashVerdict("hashchange", verdict);
         if (verdict.outcome !== "missing") {
+          setStartupListing(verdict.listing ?? null);
           setProjectId(next);
           return;
         }
         const fallbackId = await firstProjectId();
         if (parseProjectIdFromHash(window.location.hash) !== next) return;
         if (!fallbackId) return;
+        setStartupListing(null);
         setProjectId(fallbackId);
         replaceProjectHash(fallbackId);
       })();
@@ -187,5 +210,5 @@ export function useServerConnection(): ServerConnectionState {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [projectId]);
 
-  return { projectId, resolving, waitingForServer };
+  return { projectId, resolving, waitingForServer, startupListing };
 }

@@ -73,7 +73,7 @@ export interface StudioAppProps {
 
 // fallow-ignore-next-line complexity
 export function StudioApp({ readOnlyPreview = false, readOnlyPreviewReason }: StudioAppProps = {}) {
-  const { projectId, resolving, waitingForServer } = useServerConnection();
+  const { projectId, resolving, waitingForServer, startupListing } = useServerConnection();
   const initialUrlStateRef = useRef(readStudioUrlStateFromWindow());
   useStudioSessionStart(projectId, resolving, waitingForServer);
   const [compIdToSrc, setCompIdToSrc] = useState<Map<string, string>>(new Map());
@@ -109,6 +109,7 @@ export function StudioApp({ readOnlyPreview = false, readOnlyPreviewReason }: St
   const reloadPreview = useCallback(() => setRefreshKey((k) => k + 1), [setRefreshKey]);
   const fileManagerResult = useFileManager({
     projectId,
+    startupListing,
     showToast,
     recordEdit: editHistory.recordEdit,
     setRefreshKey,

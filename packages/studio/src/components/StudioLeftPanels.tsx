@@ -1,5 +1,4 @@
-import { memo, useCallback, type ReactNode } from "react";
-import { SourceEditor } from "./editor/SourceEditor";
+import { Component, lazy, memo, Suspense, useCallback, type ReactNode } from "react";
 import { FileTree } from "./editor/FileTree";
 import { MediaPreview } from "./MediaPreview";
 import { AssetsTab } from "./sidebar/AssetsTab";
@@ -13,6 +12,29 @@ import { useStudioShellContext } from "../contexts/StudioContext";
 import { useFileManagerContext } from "../contexts/FileManagerContext";
 import { getPersistedRenderSettings } from "./renders/renderSettings";
 import type { RenderJob } from "./renders/useRenderQueue";
+
+const SourceEditor = lazy(() =>
+  import("./editor/SourceEditor").then(({ SourceEditor }) => ({ default: SourceEditor })),
+);
+
+class SourceEditorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <p role="alert" className="p-3 text-sm">
+          Could not load the code editor. Reload Studio to try again.
+        </p>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface StudioLeftPanelsProps {
   onSelectComposition: (comp: string) => void;
@@ -194,11 +216,21 @@ function CodeBody({
     );
   }
   return (
-    <SourceEditor
-      content={editingFile.content}
-      filePath={editingFile.path}
-      onChange={onChange}
-      revealOffset={revealOffset}
-    />
+    <SourceEditorBoundary key={editingFile.path}>
+      <Suspense
+        fallback={
+          <p role="status" className="p-3 text-sm">
+            Loading code editor…
+          </p>
+        }
+      >
+        <SourceEditor
+          content={editingFile.content}
+          filePath={editingFile.path}
+          onChange={onChange}
+          revealOffset={revealOffset}
+        />
+      </Suspense>
+    </SourceEditorBoundary>
   );
 }

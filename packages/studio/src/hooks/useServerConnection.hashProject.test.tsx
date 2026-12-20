@@ -66,6 +66,7 @@ describe("useServerConnection hash project id", () => {
     const root = await renderWithHash("#project/stale-or-not");
 
     expect(captured.projectId).toBe("stale-or-not");
+    expect(window.fetch).not.toHaveBeenCalledWith("/api/projects", expect.anything());
     await act(async () => root.unmount());
   });
 

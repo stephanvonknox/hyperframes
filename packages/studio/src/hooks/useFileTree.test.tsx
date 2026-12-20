@@ -3,7 +3,7 @@
 import { act, useImperativeHandle, useRef, forwardRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useFileTree } from "./useFileTree";
+import { useFileTree, type ProjectStartupListing } from "./useFileTree";
 
 vi.mock("../components/feedback/projectProvenance", () => ({
   captureProjectProvenance: vi.fn(),
@@ -28,18 +28,27 @@ interface Handle {
   refresh: () => Promise<void>;
 }
 
-const Harness = forwardRef<Handle, { projectId: string }>(function Harness({ projectId }, ref) {
-  const projectIdRef = useRef(projectId);
-  projectIdRef.current = projectId;
-  const { compositions, refreshFileTree } = useFileTree({ projectId, projectIdRef });
-  useImperativeHandle(ref, () => ({ compositions, refresh: refreshFileTree }), [
-    compositions,
-    refreshFileTree,
-  ]);
-  return null;
-});
+const Harness = forwardRef<Handle, { projectId: string; startupListing?: ProjectStartupListing }>(
+  function Harness({ projectId, startupListing }, ref) {
+    const projectIdRef = useRef(projectId);
+    projectIdRef.current = projectId;
+    const { compositions, refreshFileTree } = useFileTree({
+      projectId,
+      projectIdRef,
+      startupListing,
+    });
+    useImperativeHandle(ref, () => ({ compositions, refresh: refreshFileTree }), [
+      compositions,
+      refreshFileTree,
+    ]);
+    return null;
+  },
+);
 
-async function renderHarness(projectId: string): Promise<{ current: Handle | null }> {
+async function renderHarness(
+  projectId: string,
+  startupListing?: ProjectStartupListing,
+): Promise<{ current: Handle | null }> {
   const handleRef = { current: null as Handle | null };
   const host = document.createElement("div");
   document.body.append(host);
@@ -52,6 +61,7 @@ async function renderHarness(projectId: string): Promise<{ current: Handle | nul
           handleRef.current = h;
         }}
         projectId={projectId}
+        startupListing={startupListing}
       />,
     );
     await Promise.resolve();
@@ -60,6 +70,21 @@ async function renderHarness(projectId: string): Promise<{ current: Handle | nul
 
   return handleRef;
 }
+
+it("uses the resolved project's startup listing without fetching the tree again", async () => {
+  const fetchSpy = vi.spyOn(globalThis, "fetch");
+  try {
+    const handleRef = await renderHarness("initial-project", {
+      projectId: "initial-project",
+      data: { files: ["index.html"], compositions: ["index.html"] },
+    });
+    expect(handleRef.current?.compositions).toEqual(["index.html"]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  } finally {
+    fetchSpy.mockRestore();
+    vi.mocked(captureProjectProvenance).mockClear();
+  }
+});
 
 describe("useFileTree unresolved project", () => {
   const provenance = vi.mocked(captureProjectProvenance);

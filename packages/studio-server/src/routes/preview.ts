@@ -434,16 +434,40 @@ function injectStudioMotionScript(html: string, script: string): string {
 }
 
 const GSAP_FALLBACK_ATTR = "data-hf-gsap-fallback";
-function gsapCdnFallbackScript(baseUrl: string): string {
+const GSAP_CORE_CDN = `${gsapCdnDist()}gsap.min.js`;
+
+/** Use the bundled copy for the exact pinned script emitted by project templates. */
+function useBundledGsapCore(html: string, baseUrl: string): string {
+  if (!baseUrl.startsWith("/") || !html.includes(GSAP_CORE_CDN)) return html;
+  const baseHref = parseHTML(html).document.querySelector("base[href]")?.getAttribute("href");
+  if (baseHref) {
+    if (!URL.canParse(baseHref, PREVIEW_DOCUMENT)) return html;
+    if (new URL(baseHref, PREVIEW_DOCUMENT).origin !== new URL(PREVIEW_DOCUMENT).origin)
+      return html;
+  }
+  const localSrc = `${gsapCdnDist(undefined, baseUrl)}gsap.min.js`;
+  // Restrict the replacement to plain script tags so authored loading attributes
+  // and integrity metadata retain their original semantics.
+  const candidate = /^<script\s+src\s*=\s*(["'])([^"']+)\1\s*>/i;
+  for (const start of findStartTags(html, "script").reverse()) {
+    const match = candidate.exec(html.slice(start));
+    if (match?.[2] !== GSAP_CORE_CDN) continue;
+    const tag = `<script src="${escapeGsapUrl(localSrc)}" data-hf-bundled-gsap-core>`;
+    html = html.slice(0, start) + tag + html.slice(start + match[0].length);
+  }
+  return html;
+}
+
+function gsapCdnFallbackScript(baseUrl: string, bundledCore: boolean): string {
   return `<script ${GSAP_FALLBACK_ATTR}>
 (function(){
   var cdnBase=${scriptJson(gsapCdnDist(undefined, baseUrl))};
   var loaded={};
-  function loadFallback(file){
-    if(loaded[file])return loaded[file];
-    return loaded[file]=new Promise(function(ok,fail){
+  function loadFallback(url){
+    if(loaded[url])return loaded[url];
+    return loaded[url]=new Promise(function(ok,fail){
       var s=document.createElement("script");
-      s.src=cdnBase+file;s.hfGsapFallback=true;s.onload=ok;s.onerror=fail;
+      s.src=url;s.hfGsapFallback=true;s.onload=ok;s.onerror=fail;
       document.head.appendChild(s);
     });
   }
@@ -451,8 +475,11 @@ function gsapCdnFallbackScript(baseUrl: string): string {
     var t=e.target;
     if(!t||t.tagName!=="SCRIPT"||!t.src||t.hfGsapFallback||(t.hasAttribute&&t.hasAttribute(${scriptJson(GSAP_PLUGIN_LOAD_ATTR)})))return;
     var m=t.src.match(/gsap[^/]*\\/dist\\/(.+\\.js)/);
-    if(m)loadFallback(m[1]).catch(function(){
-      reportError(new Error("GSAP could not load from "+t.src+" or "+cdnBase+m[1]+", so this preview's animations will not play."));
+    if(!m)return;
+    var fallback=cdnBase+m[1];
+    ${bundledCore ? `if(m[1]==="gsap.min.js"&&t.hasAttribute&&t.hasAttribute("data-hf-bundled-gsap-core")) fallback=${scriptJson(GSAP_CORE_CDN)};` : ""}
+    loadFallback(fallback).catch(function(){
+      reportError(new Error("GSAP could not load from "+t.src+" or "+fallback+", so this preview's animations will not play."));
     });
   },true);
 })();
@@ -462,7 +489,8 @@ function gsapCdnFallbackScript(baseUrl: string): string {
 function injectGsapCdnFallback(html: string, baseUrl: string): string {
   if (html.includes(GSAP_FALLBACK_ATTR)) return html;
   const at = headContentStart(html);
-  return html.slice(0, at) + gsapCdnFallbackScript(baseUrl) + html.slice(at);
+  const bundledCore = baseUrl.startsWith("/") && html.includes("data-hf-bundled-gsap-core>");
+  return html.slice(0, at) + gsapCdnFallbackScript(baseUrl, bundledCore) + html.slice(at);
 }
 
 /**
@@ -555,7 +583,7 @@ export function injectStudioPreviewAugmentations(
         `<meta name="${STUDIO_PREVIEW_MARK_META}" content="${STUDIO_PREVIEW_CAPTURE_MODE}">${noTimelineToCome}`,
       )
     : injectTagsAtHeadStart(
-        lazyPreviewImages(html),
+        lazyPreviewImages(useBundledGsapCore(html, options.gsapBaseUrl)),
         `<meta name="${STUDIO_PREVIEW_MARK_META}">${earlyErrorsScript(runtimeUrl)}`,
       );
   const withFallback = injectGsapCdnFallback(

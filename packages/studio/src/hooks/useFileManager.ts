@@ -5,7 +5,7 @@ import { fontFamilyFromAssetPath, type ImportedFontAsset } from "../components/e
 import { findTagByTarget, type PatchTarget } from "../utils/sourcePatcher";
 import { StudioFileConflictError } from "../utils/studioSaveDiagnostics";
 import { serializeStudioFileMutation } from "../utils/studioFileMutationCoordinator";
-import { useFileTree } from "./useFileTree";
+import { useFileTree, type ProjectStartupListing } from "./useFileTree";
 import { useEditorSave } from "./useEditorSave";
 import { useProjectFileWriter } from "./useProjectFileWriter";
 import { studioApiFetch } from "../utils/studioApiFetch";
@@ -21,6 +21,7 @@ interface RecordEditInput {
 
 interface UseFileManagerOptions {
   projectId: string | null;
+  startupListing?: ProjectStartupListing | null;
   showToast: (message: string, tone?: "error" | "info") => void;
   recordEdit: (input: RecordEditInput) => Promise<void>;
   setRefreshKey: React.Dispatch<React.SetStateAction<number>>;
@@ -30,6 +31,7 @@ interface UseFileManagerOptions {
 
 export function useFileManager({
   projectId,
+  startupListing,
   showToast,
   recordEdit,
   setRefreshKey,
@@ -64,7 +66,7 @@ export function useFileManager({
     compositions,
     assets,
     fontAssets,
-  } = useFileTree({ projectId, projectIdRef });
+  } = useFileTree({ projectId, projectIdRef, startupListing });
 
   const updateEditingFileContent = useCallback((path: string, content: string) => {
     if (editingPathRef.current === path) {

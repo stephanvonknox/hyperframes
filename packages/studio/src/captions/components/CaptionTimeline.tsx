@@ -21,6 +21,17 @@ const GROUP_COLORS = [
 
 const TRACK_LEFT_PAD = 32;
 
+function CaptionPlayhead({ pixelsPerSecond }: { pixelsPerSecond: number }) {
+  const currentTime = usePlayerStore((s) => s.currentTime);
+  return (
+    <div
+      className="absolute top-0 bottom-0 w-px bg-text-0/70 pointer-events-none z-20"
+      style={{ left: TRACK_LEFT_PAD + currentTime * pixelsPerSecond }}
+      aria-hidden="true"
+    />
+  );
+}
+
 // Timing edge-drag and double-click group split were removed deliberately:
 // segment timing and group structure only mutate the in-memory model — they
 // are never applied to playback nor serialized to caption-overrides.json, so
@@ -47,7 +58,6 @@ export const CaptionTimeline = memo(function CaptionTimeline({
   const model = useCaptionStore((s) => s.model);
   const selectedSegmentIds = useCaptionStore((s) => s.selectedSegmentIds);
   const selectSegment = useCaptionStore((s) => s.selectSegment);
-  const currentTime = usePlayerStore((s) => s.currentTime);
 
   const handleBlockClick = useCallback(
     (e: React.MouseEvent, segId: string) => {
@@ -72,7 +82,7 @@ export const CaptionTimeline = memo(function CaptionTimeline({
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (!onSeek) return;
       const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-      const x = e.clientX - rect.left - TRACK_LEFT_PAD;
+      const x = e.clientX - rect.left + e.currentTarget.scrollLeft - TRACK_LEFT_PAD;
       const time = Math.max(0, x / pixelsPerSecond);
       onSeek(time);
     },
@@ -80,8 +90,6 @@ export const CaptionTimeline = memo(function CaptionTimeline({
   );
 
   if (!model) return null;
-
-  const playheadLeft = TRACK_LEFT_PAD + currentTime * pixelsPerSecond;
 
   return (
     <div
@@ -133,12 +141,7 @@ export const CaptionTimeline = memo(function CaptionTimeline({
         });
       })}
 
-      {/* Playhead — correlates blocks with the current frame */}
-      <div
-        className="absolute top-0 bottom-0 w-px bg-text-0/70 pointer-events-none z-20"
-        style={{ left: playheadLeft }}
-        aria-hidden="true"
-      />
+      <CaptionPlayhead pixelsPerSecond={pixelsPerSecond} />
     </div>
   );
 });

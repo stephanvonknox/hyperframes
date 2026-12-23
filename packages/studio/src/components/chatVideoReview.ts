@@ -140,20 +140,24 @@ export async function buildRenderedReviewStoryboard(
   const selected = frames.slice(0, MAX_REVIEW_FRAMES);
   if (selected.length === 0) throw new Error("No rendered frames were available to review.");
   const images = await Promise.all(selected.map((frame) => loadImage(frame.image)));
+  // A short edit can give the vision model larger text without increasing the
+  // maximum number of frames sent for long projects.
+  const tileWidth = selected.length <= 12 ? 480 : 320;
+  const tileHeight = Math.round((tileWidth * 9) / 16);
   const columns = Math.min(4, images.length);
   const rows = Math.ceil(images.length / columns);
   const canvas = document.createElement("canvas");
-  canvas.width = TILE_WIDTH * columns;
-  canvas.height = TILE_HEIGHT * rows;
+  canvas.width = tileWidth * columns;
+  canvas.height = tileHeight * rows;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("The browser could not create a rendered review sheet.");
   context.fillStyle = "#111827";
   context.fillRect(0, 0, canvas.width, canvas.height);
   selected.forEach((frame, index) => {
-    const x = (index % columns) * TILE_WIDTH;
-    const y = Math.floor(index / columns) * TILE_HEIGHT;
-    drawContained(context, images[index]!, x, y, TILE_WIDTH, TILE_HEIGHT);
-    drawTimeLabel(context, formatTime(frame.time), x, y + TILE_HEIGHT - 20);
+    const x = (index % columns) * tileWidth;
+    const y = Math.floor(index / columns) * tileHeight;
+    drawContained(context, images[index]!, x, y, tileWidth, tileHeight);
+    drawTimeLabel(context, formatTime(frame.time), x, y + tileHeight - 20);
   });
   return canvas.toDataURL("image/jpeg", 0.72);
 }

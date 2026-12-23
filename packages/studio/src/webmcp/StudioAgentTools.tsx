@@ -5,6 +5,7 @@ import { useTimelineEditContextOptional } from "../contexts/TimelineEditContext"
 import { usePlayerStore } from "../player";
 import { useStudioAgentTools, type StudioAgentToolsDeps } from "./useStudioAgentTools";
 import type { StudioLookSnapshot } from "./tools/lookTools";
+import { dragOffsetForAbsoluteMove } from "./tools/transformTools";
 import { agentPreview } from "./agentPreview";
 import { studioEditLifecycle } from "./writeCoordinator";
 import type { DomEditSelection } from "../components/editor/domEditingTypes";
@@ -297,11 +298,21 @@ export function StudioAgentTools({
       // Measured, not authored: the tool compares this before and after to
       // tell a real change from a handler that did nothing and resolved.
       readNow: preview.readNow,
-      moveTo: (selection, next) => handleDomPathOffsetCommit(selection, next),
+      moveTo: async (selection, next) => {
+        // The editor commit accepts a drag offset; studio_transform accepts an
+        // absolute box position. Keep GSAP's route for animated elements so
+        // their authored motion remains the source of truth.
+        const current = (await preview.readNow(selection)).box;
+        const animations = await getGsapAnimationsForSelection(selection);
+        return handleDomPathOffsetCommit(selection, dragOffsetForAbsoluteMove(current, next), {
+          plainTranslate: animations.length === 0,
+        });
+      },
       resizeTo: (selection, next) =>
         resizeSelectionFromAgent(selection, next, handleDomBoxSizeCommit),
       rotateTo: (selection, next) => handleDomRotationCommit(selection, next),
-      addAnimation: (selection, method) => handleGsapAddAnimation(method, selection),
+      addAnimation: (selection, method, preset, duration, stagger) =>
+        handleGsapAddAnimation(method, selection, preset, duration, stagger),
       updateAnimation: (selection, animationId, updates) =>
         handleGsapUpdateMeta(animationId, updates, selection),
       addKeyframe: (selection, animationId, percent, properties) =>

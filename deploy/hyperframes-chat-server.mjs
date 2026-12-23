@@ -18,7 +18,7 @@ const geminiKey = process.env.GEMINI_API_KEY;
 const geminiModel = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const systemPromptPath =
   process.env.HYPERFRAMES_CHAT_SYSTEM_PROMPT ||
-  "/root/hyperframes/packages/studio/prompts/chat-system-prompt.md";
+  new URL("../packages/studio/prompts/chat-system-prompt.md", import.meta.url);
 const systemPrompt = readFileSync(systemPromptPath, "utf8").trim();
 const MAX_BODY_BYTES = 3_200_000;
 const MAX_IMAGE_BASE64_BYTES = 2_000_000;
@@ -192,6 +192,20 @@ function visionInstruction(mode, request, timestamps, duration) {
       `Reviewed timeline times: ${times}`,
     ].join("\n");
   }
+  if (mode === "motion_review") {
+    return [
+      "Review the labeled timeline contact sheet for motion graphics opportunities. Labels are timeline seconds.",
+      "Describe observed visual beats and specific gaps using timestamps. Separate observation from suggestion.",
+      "The user goal includes saved timeline clip boundaries. Use those for clip count and exact timing; sparse frames cannot establish every transition.",
+      "The user goal may include exact authored clip text. Quote only that text if needed. Do not transcribe, translate, or identify languages from the small frame tiles, and do not treat clip labels as language codes.",
+      "Do not quote these review instructions or present them as evidence. Base recommendations on the frames and saved timeline facts.",
+      "Suggest at most two graphics that clarify visible content, with timing, placement, motion, and an exact message only when the frames support it.",
+      "If captions already carry the message, recommend no extra graphic where it would compete with them. Do not suggest decorative textures or progress indicators without evidence that they serve the content.",
+      "Frames between samples and audio were not reviewed. Do not invent speech, actions, or meaning not visible in these frames.",
+      `User goal: ${request.slice(0, 3_000)}`,
+      `Reviewed timeline times: ${times}`,
+    ].join("\n");
+  }
   return [
     "Analyze this labeled contact sheet from a user-selected source video before any edit is planned.",
     "Labels are exact source timestamps. Describe only what is visible in each sampled frame; do not invent dialogue, action between samples, or events that the frames do not establish.",
@@ -211,7 +225,7 @@ function validImageDataUrl(value) {
 
 async function analyzeStoryboard(body) {
   if (!primaryKey) return { status: 503, body: { error: "Assistant is not configured." } };
-  const mode = body.mode === "rendered_review" ? "rendered_review" : "source";
+  const mode = ["rendered_review", "motion_review"].includes(body.mode) ? body.mode : "source";
   const request = typeof body.request === "string" ? body.request.trim() : "";
   const image = body.image;
   const timestamps = Array.isArray(body.timestamps)
@@ -372,8 +386,8 @@ async function analyzeSourceUpload(req, url, res) {
         "-hide_banner",
         "-loglevel",
         "error",
-        "-skip_frame",
-        "nokey",
+        // The fps filter must see ordinary decoded frames. Skipping non-keyframes
+        // makes its frame labels and the returned evenly spaced timestamps diverge.
         "-threads",
         "2",
         "-i",

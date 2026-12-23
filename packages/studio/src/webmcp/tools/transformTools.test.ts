@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import {
+  dragOffsetForAbsoluteMove,
   studioTransform,
   type ElementBox,
   type StudioTransformResult,
@@ -14,6 +15,12 @@ import {
   sourceHandle,
   targetedWriteDeps,
 } from "../webmcpTestUtils";
+
+it("converts an absolute composition target to the editor drag offset", () => {
+  expect(
+    dragOffsetForAbsoluteMove({ x: 656, y: 474, width: 608, height: 131 }, { x: 656, y: 285 }),
+  ).toEqual({ x: 0, y: -189 });
+});
 
 const transformInput = (input: Record<string, unknown>) => ({
   handle: sourceHandle("headline"),

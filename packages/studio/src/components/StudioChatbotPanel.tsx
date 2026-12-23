@@ -34,6 +34,8 @@ interface StudioChatbotPanelProps {
   setWorkStatus: Dispatch<SetStateAction<string>>;
   setPendingImportInstruction: Dispatch<SetStateAction<string>>;
   sendInstruction: (continuation?: Continuation) => Promise<void>;
+  runMotionReview: () => Promise<void>;
+  createMotionGraphic: (() => Promise<void>) | null;
 }
 
 export function StudioChatbotPanel(props: StudioChatbotPanelProps) {
@@ -56,6 +58,8 @@ export function StudioChatbotPanel(props: StudioChatbotPanelProps) {
     setWorkStatus,
     setPendingImportInstruction,
     sendInstruction,
+    runMotionReview,
+    createMotionGraphic,
   } = props;
   return (
     <div className="pointer-events-auto fixed bottom-5 right-5 z-[100]">
@@ -88,7 +92,7 @@ export function StudioChatbotPanel(props: StudioChatbotPanelProps) {
             {messages.map((message, index) => (
               <div
                 key={`${message.role}-${index}`}
-                className={`max-w-[90%] rounded-xl px-3 py-2 text-xs ${message.role === "user" ? "self-end !bg-[#6d28d9] !text-white" : "self-start !bg-[#f0eeea] !text-[#292725] dark:!bg-neutral-800 dark:!text-neutral-100"}`}
+                className={`max-w-[90%] whitespace-pre-wrap rounded-xl px-3 py-2 text-xs ${message.role === "user" ? "self-end !bg-[#6d28d9] !text-white" : "self-start !bg-[#f0eeea] !text-[#292725] dark:!bg-neutral-800 dark:!text-neutral-100"}`}
               >
                 {message.text}
               </div>
@@ -127,6 +131,24 @@ export function StudioChatbotPanel(props: StudioChatbotPanelProps) {
               <PaperPlaneTilt size={17} weight="fill" />
             </button>
           </form>
+          <button
+            type="button"
+            className="mx-3 mb-2 self-start rounded-lg border border-[#d8d5d0] px-3 py-1.5 text-xs font-medium text-[#514c46] hover:bg-[#f1efeb] disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+            disabled={isWorking || isImporting}
+            onClick={() => void runMotionReview()}
+          >
+            Review motion across video
+          </button>
+          {createMotionGraphic && (
+            <button
+              type="button"
+              className="mx-3 mb-2 self-start rounded-lg !bg-violet-600 px-3 py-1.5 text-xs font-medium !text-white disabled:opacity-50"
+              disabled={isWorking || isImporting}
+              onClick={() => void createMotionGraphic()}
+            >
+              Create reviewed motion graphic
+            </button>
+          )}
           {!importPending && (
             <button
               type="button"

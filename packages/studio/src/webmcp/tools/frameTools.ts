@@ -36,6 +36,8 @@ export interface StudioFrameResult {
 export interface StudioFrameInput {
   /** Seconds. Omit to capture wherever the playhead already is. */
   time?: number;
+  /** Capture the requested time directly without moving the Studio playhead. */
+  preservePlayhead?: boolean;
   /**
    * Milliseconds to wait before capturing, so a just-written edit is visible.
    * See the staleness note in the description.
@@ -66,15 +68,19 @@ export async function studioFrame(
     if (typeof input.time !== "number" || !Number.isFinite(input.time) || input.time < 0) {
       return toolFailure("invalid", "time must be a non-negative, finite number of seconds");
     }
-    deps.requestSeek(input.time);
+    if (!input.preservePlayhead) deps.requestSeek(input.time);
   }
 
   const settledMs = clampSettle(input.settleMs);
   if (settledMs > 0) await deps.wait(settledMs);
 
-  // Capture whatever the playhead now reads, rather than what was requested:
-  // the player clamps, so those can differ and the frame belongs to the former.
-  const { currentTime } = deps.readPlayhead();
+  // A direct capture avoids a React seek for a read-only frame survey. Clamp
+  // the requested time to the same player duration used by normal seeking.
+  const playhead = deps.readPlayhead();
+  const currentTime =
+    input.preservePlayhead && input.time !== undefined
+      ? Math.min(input.time, Math.max(0, playhead.duration))
+      : playhead.currentTime;
   const compositionPath = deps.getCompositionPath();
   const url = buildFrameCaptureUrl({ projectId, compositionPath, currentTime });
 
@@ -110,6 +116,10 @@ export const STUDIO_FRAME_INPUT_SCHEMA = {
       type: "number",
       minimum: 0,
       description: "Seconds. Omit to capture wherever the playhead already is.",
+    },
+    preservePlayhead: {
+      type: "boolean",
+      description: "Capture the requested time without moving the editor playhead.",
     },
     settleMs: {
       type: "integer",

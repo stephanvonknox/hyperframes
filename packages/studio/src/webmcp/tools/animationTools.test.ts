@@ -72,9 +72,7 @@ describe("studioAddAnimation", () => {
     expect((await resultPromise).ok).toBe(true);
   });
 
-  it("reports where the playhead actually was, not a position the caller chose", async () => {
-    // The handler reads the playhead itself and ignores any position argument,
-    // so echoing one back would report a number that had no effect.
+  it("reports the target start where the handler inserts the tween", async () => {
     const addAnimation = vi.fn(async () => true);
 
     const result = await studioAddAnimation(
@@ -86,9 +84,37 @@ describe("studioAddAnimation", () => {
     );
 
     const ok = expectOk<StudioAddAnimationResult>(result);
-    expect(ok.insertedAtSeconds).toBe(7.25);
+    expect(ok.insertedAtSeconds).toBe(0);
     expect(ok.method).toBe("from");
-    expect(addAnimation).toHaveBeenCalledWith(expect.anything(), "from");
+    expect(addAnimation).toHaveBeenCalledWith(
+      expect.anything(),
+      "from",
+      undefined,
+      undefined,
+      undefined,
+    );
+  });
+
+  it("passes a validated motion preset and duration to the Studio add handler", async () => {
+    const addAnimation = vi.fn(async () => true);
+    const result = await studioAddAnimation(
+      animationDeps({ addAnimation }),
+      animationInput({ method: "fromTo", preset: "scale-pop", duration: 0.6 }),
+    );
+    expect(result.ok).toBe(true);
+    expect(addAnimation).toHaveBeenCalledWith(
+      expect.anything(),
+      "fromTo",
+      "scale-pop",
+      0.6,
+      undefined,
+    );
+    const rejected = await studioAddAnimation(
+      animationDeps({ addAnimation }),
+      animationInput({ method: "to", preset: "scale-pop" }),
+    );
+    expect(expectFailure(rejected).kind).toBe("invalid");
+    expect(addAnimation).toHaveBeenCalledTimes(1);
   });
 
   it("marks the result as dispatched after the underlying write settles", async () => {

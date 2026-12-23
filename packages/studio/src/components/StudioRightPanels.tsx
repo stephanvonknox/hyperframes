@@ -1,14 +1,7 @@
-import { memo, useCallback } from "react";
+import { lazy, memo, Suspense, useCallback } from "react";
 import type { StudioRightPanelsProps } from "./StudioRightPanels.types";
 
 import { PropertyPanel } from "./editor/PropertyPanel";
-import { LayersPanel } from "./editor/LayersPanel";
-import { CaptionPropertyPanel } from "../captions/components/CaptionPropertyPanel";
-import { BlockParamsPanel } from "./editor/BlockParamsPanel";
-import { RenderQueuePanel } from "./renders/RenderQueuePanel";
-import { SlideshowPanel } from "./panels/SlideshowPanel";
-import { VariablesPanel } from "./panels/VariablesPanel";
-import { MotionBlurPanel } from "./panels/MotionBlurPanel";
 import { Dock } from "./dock/Dock";
 import { useDockLayoutStore } from "./dock/dockLayoutStore";
 import type { RenderJob } from "./renders/useRenderQueue";
@@ -28,6 +21,34 @@ import { timelineKeysForSelections } from "../utils/studioHelpers";
 import { canHideSelections } from "../utils/timelineInspector";
 import { useRemoveBackground } from "../hooks/useRemoveBackground";
 import { useApplyColorGradingScope } from "../hooks/useApplyColorGradingScope";
+
+const LayersPanel = lazy(() =>
+  import("./editor/LayersPanel").then(({ LayersPanel }) => ({ default: LayersPanel })),
+);
+const CaptionPropertyPanel = lazy(() =>
+  import("../captions/components/CaptionPropertyPanel").then(({ CaptionPropertyPanel }) => ({
+    default: CaptionPropertyPanel,
+  })),
+);
+const BlockParamsPanel = lazy(() =>
+  import("./editor/BlockParamsPanel").then(({ BlockParamsPanel }) => ({
+    default: BlockParamsPanel,
+  })),
+);
+const RenderQueuePanel = lazy(() =>
+  import("./renders/RenderQueuePanel").then(({ RenderQueuePanel }) => ({
+    default: RenderQueuePanel,
+  })),
+);
+const SlideshowPanel = lazy(() =>
+  import("./panels/SlideshowPanel").then(({ SlideshowPanel }) => ({ default: SlideshowPanel })),
+);
+const VariablesPanel = lazy(() =>
+  import("./panels/VariablesPanel").then(({ VariablesPanel }) => ({ default: VariablesPanel })),
+);
+const MotionBlurPanel = lazy(() =>
+  import("./panels/MotionBlurPanel").then(({ MotionBlurPanel }) => ({ default: MotionBlurPanel })),
+);
 
 // fallow-ignore-next-line complexity
 const seekToTime = (t: number) => usePlayerStore.getState().requestSeek(t);
@@ -285,38 +306,50 @@ export const StudioRightPanels = memo(function StudioRightPanels({
 
   return (
     <>
-      <Dock.Panel id="design">{designBody}</Dock.Panel>
+      <Dock.Panel id="design">
+        <Suspense fallback={null}>{designBody}</Suspense>
+      </Dock.Panel>
       <Dock.Panel id="layers">
-        <LayersPanel />
+        <Suspense fallback={null}>
+          <LayersPanel />
+        </Suspense>
       </Dock.Panel>
       <Dock.Panel
         id="renders"
         title={renderJobs.length > 0 ? `Renders (${renderJobs.length})` : undefined}
       >
-        <RenderQueuePanel />
+        <Suspense fallback={null}>
+          <RenderQueuePanel />
+        </Suspense>
       </Dock.Panel>
       <Dock.Panel id="variables">
-        <VariablesPanel
-          sdkSession={sdkSession}
-          publishSdkSession={publishSdkSession}
-          reloadPreview={reloadPreview}
-          recordEdit={recordEdit}
-        />
+        <Suspense fallback={null}>
+          <VariablesPanel
+            sdkSession={sdkSession}
+            publishSdkSession={publishSdkSession}
+            reloadPreview={reloadPreview}
+            recordEdit={recordEdit}
+          />
+        </Suspense>
       </Dock.Panel>
       <Dock.Panel id="motionBlur">
-        <MotionBlurPanel
-          sdkSession={sdkSession}
-          publishSdkSession={publishSdkSession}
-          reloadPreview={reloadPreview}
-          recordEdit={recordEdit}
-        />
+        <Suspense fallback={null}>
+          <MotionBlurPanel
+            sdkSession={sdkSession}
+            publishSdkSession={publishSdkSession}
+            reloadPreview={reloadPreview}
+            recordEdit={recordEdit}
+          />
+        </Suspense>
       </Dock.Panel>
       <Dock.Panel id="slideshow">
-        <SlideshowPanel
-          scenes={slideshowScenes}
-          onPersist={onPersistSlideshow}
-          onPersistNotes={onPersistSlideshowNotes}
-        />
+        <Suspense fallback={null}>
+          <SlideshowPanel
+            scenes={slideshowScenes}
+            onPersist={onPersistSlideshow}
+            onPersistNotes={onPersistSlideshowNotes}
+          />
+        </Suspense>
       </Dock.Panel>
     </>
   );

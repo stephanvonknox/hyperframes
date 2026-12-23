@@ -16,6 +16,12 @@ import {
   type LookClipHandle,
 } from "./chatbotToolPolicy";
 import { independentlyReviewRenderedEdit } from "./chatVideoReview";
+import {
+  formatMotionReview,
+  reviewProjectMotion,
+  type MotionReviewReport,
+} from "./projectMotionReview";
+import { auditMotionScene, type SceneClip } from "./motionSceneAudit";
 import { StudioChatbotPanel } from "./StudioChatbotPanel";
 
 interface Message {
@@ -46,6 +52,158 @@ export function StudioChatbot() {
   const [importPending, setImportPending] = useState(false);
   const [importToTimeline, setImportToTimeline] = useState(false);
   const [pendingImportInstruction, setPendingImportInstruction] = useState("");
+  const [motionReview, setMotionReview] = useState<MotionReviewReport | null>(null);
+
+  async function runMotionReview(): Promise<void> {
+    if (isWorking || isImporting) return;
+    setIsWorking(true);
+    setMotionReview(null);
+    setWorkStatus("Reviewing the full timeline…");
+    try {
+      const tools = window.__hyperframesStudioTools ?? [];
+      const report = await reviewProjectMotion(tools, (done, total) => {
+        setWorkStatus(`Reviewing frame ${done} of ${total}…`);
+      });
+      setMotionReview(report);
+      setMessages((current) => [
+        ...current,
+        { role: "assistant", text: formatMotionReview(report) },
+      ]);
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          text: `Motion review failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        },
+      ]);
+    } finally {
+      setIsWorking(false);
+      setWorkStatus("");
+    }
+  }
+
+  async function applyReviewedMotion(): Promise<void> {
+    const action = motionReview?.action;
+    if (!action || isWorking || isImporting) return;
+    setIsWorking(true);
+    setWorkStatus("Applying reviewed motion…");
+    try {
+      const tools = window.__hyperframesStudioTools ?? [];
+      const run = async (name: string, input: object): Promise<Record<string, unknown>> => {
+        const tool = tools.find((item) => item.name === name);
+        if (!tool) throw new Error(`${name} is unavailable.`);
+        return (await tool.execute(input)) as Record<string, unknown>;
+      };
+      const look = await run("studio_look", { limit: 200 });
+      const clip = (
+        look.clips as { id?: string; handle?: string; start?: number }[] | undefined
+      )?.find((item) => item.id === action.clipId);
+      if (!clip?.handle || typeof clip.start !== "number")
+        throw new Error("The reviewed clip is no longer available. Run the review again.");
+      const sceneAudit = await auditMotionScene(
+        tools,
+        (look.clips as SceneClip[] | undefined) ?? [],
+        Number(look.duration) || 0,
+      );
+      if (!sceneAudit.complete)
+        throw new Error("The rendered layout could not be checked. Run the review again.");
+      if (sceneAudit.overlaps.length > 0)
+        throw new Error("Text still overlaps. Correct the layout before adding motion.");
+      if (sceneAudit.animatedIds.includes(action.clipId))
+        throw new Error("This clip already has motion. Review it before adding another animation.");
+      await run("studio_seek", { time: clip.start + 0.1 });
+      const before = await run("studio_inspect", { handle: clip.handle });
+      if (before.ok !== true)
+        throw new Error("The target could not be inspected. Run the review again.");
+      const priorCount = Array.isArray(before.animations) ? before.animations.length : 0;
+      if (priorCount > 0)
+        throw new Error("This clip already has motion. Review it before adding another animation.");
+      const result = await run("studio_add_animation", {
+        handle: clip.handle,
+        method: "fromTo",
+        preset: action.preset,
+        duration: action.duration,
+      });
+      if (result.ok !== true)
+        throw new Error(
+          typeof result.reason === "string" ? result.reason : "The animation could not be applied.",
+        );
+      try {
+        let verified = false;
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const current = await run("studio_inspect", { handle: clip.handle });
+          if (
+            current.ok === true &&
+            Array.isArray(current.animations) &&
+            current.animations.length > priorCount
+          ) {
+            verified = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        if (!verified) throw new Error("The saved animation could not be confirmed.");
+        setWorkStatus("Checking every affected frame for text collisions…");
+        const after = await auditMotionScene(
+          tools,
+          (look.clips as SceneClip[] | undefined) ?? [],
+          Number(look.duration) || 0,
+          {
+            start: clip.start,
+            end: clip.start + action.duration + 0.1,
+          },
+        );
+        if (!after.complete)
+          throw new Error(
+            `Rendered verification covered ${after.inspectedTimes} of ${after.expectedTimes} frames.`,
+          );
+        if (after.overlaps.length > 0) {
+          const first = after.overlaps[0]!;
+          throw new Error(
+            `${first.first} and ${first.second} overlap at ${first.time.toFixed(2)}s.`,
+          );
+        }
+        setMessages((current) => [
+          ...current,
+          {
+            role: "assistant",
+            text: `Applied ${action.preset} to ${action.clipId} at ${clip.start!.toFixed(1)}s. The saved animation and ${after.inspectedTimes} rendered frames were verified without text collisions.`,
+          },
+        ]);
+      } catch (verificationError) {
+        const undo = await run("studio_undo", {});
+        if (undo.ok !== true)
+          throw new Error(
+            `The new animation failed verification and automatic undo failed: ${typeof undo.reason === "string" ? undo.reason : "unknown reason"}`,
+          );
+        const restored = await run("studio_inspect", { handle: clip.handle });
+        if (
+          restored.ok !== true ||
+          !Array.isArray(restored.animations) ||
+          restored.animations.length !== priorCount
+        ) {
+          throw new Error(
+            "The new animation failed verification; undo ran but the original animation count could not be confirmed.",
+          );
+        }
+        throw new Error(
+          `The new animation failed verification and was undone: ${verificationError instanceof Error ? verificationError.message : "unknown reason"}`,
+        );
+      }
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          text: `Reviewed motion was not applied: ${error instanceof Error ? error.message : "unknown error"}`,
+        },
+      ]);
+    } finally {
+      setIsWorking(false);
+      setWorkStatus("");
+    }
+  }
 
   async function sendInstruction(continuation?: {
     text: string;
@@ -593,6 +751,10 @@ export function StudioChatbot() {
       setWorkStatus={setWorkStatus}
       setPendingImportInstruction={setPendingImportInstruction}
       sendInstruction={sendInstruction}
+      runMotionReview={runMotionReview}
+      createMotionGraphic={
+        motionReview?.canGenerate && motionReview.action ? applyReviewedMotion : null
+      }
     />
   );
 }

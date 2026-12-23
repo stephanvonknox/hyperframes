@@ -42,6 +42,11 @@ export interface ElementBox {
   height: number;
 }
 
+/** Convert the tool's absolute target into the editor's drag offset. */
+export function dragOffsetForAbsoluteMove(current: ElementBox, target: { x: number; y: number }) {
+  return { x: target.x - current.x, y: target.y - current.y };
+}
+
 export interface TransformToolDeps extends TargetedWriteDeps {
   moveTo: (
     selection: DomEditSelection,
@@ -338,8 +343,14 @@ export const STUDIO_TRANSFORM_INPUT_SCHEMA = {
   type: "object",
   properties: {
     handle: { type: "string", description: "A source-safe element handle from studio_look." },
-    x: { type: "number", description: "New x offset in pixels. Must be paired with y." },
-    y: { type: "number", description: "New y offset in pixels. Must be paired with x." },
+    x: {
+      type: "number",
+      description: "New absolute left position in composition pixels. Must be paired with y.",
+    },
+    y: {
+      type: "number",
+      description: "New absolute top position in composition pixels. Must be paired with x.",
+    },
     width: { type: "number", minimum: 0, description: "New width. Must be paired with height." },
     height: { type: "number", minimum: 0, description: "New height. Must be paired with width." },
     rotate: { type: "number", description: "Rotation in degrees." },

@@ -24,6 +24,7 @@ import { registerRecoveryDraftRoutes } from "./routes/recoveryDrafts.js";
 import { registerMediaRoutes } from "./routes/media.js";
 import { registerGlobalAssetRoutes } from "./routes/globalAssets.js";
 import { registerHistoryRoutes } from "./routes/history.js";
+import { registerChatProxyRoutes } from "./routes/chatProxy.js";
 import { replaceWithProjectDirMissing } from "./helpers/projectDirMissing.js";
 import { isProjectRootMissing } from "./helpers/safePath.js";
 import { folderGoneOff } from "./helpers/projectDisk.js";
@@ -249,6 +250,8 @@ export interface StudioApiOptions extends CaptureSandboxOption {
   subCompositionDeadlineMs?: number;
   sandboxDirectOpens?: boolean;
   refuseOtherSitesPlainFileLoads?: boolean;
+  /** Optional local chat service. Browser requests stay on the Studio origin. */
+  chatServerUrl?: string;
 }
 
 export function createStudioApi(adapter: StudioApiAdapter, options: StudioApiOptions = {}): Hono {
@@ -395,6 +398,7 @@ export function createStudioApi(adapter: StudioApiAdapter, options: StudioApiOpt
   registerRegistryRoutes(api, adapter);
   registerGlobalAssetRoutes(api);
   registerHistoryRoutes(api, adapter);
+  registerChatProxyRoutes(api, options.chatServerUrl ?? process.env.HYPERFRAMES_CHAT_URL);
 
   return api;
 }

@@ -35,6 +35,21 @@ describe("studioFrame", () => {
     expect(requestSeek).toHaveBeenCalledWith(5);
   });
 
+  it("captures a requested time directly without seeking or waiting", async () => {
+    const requestSeek = vi.fn();
+    const wait = vi.fn(async () => undefined);
+    const result = await studioFrame(frameDeps({ requestSeek, wait }), {
+      time: 5.25,
+      preservePlayhead: true,
+      settleMs: 0,
+    });
+    const ok = expectOk<StudioFrameResult>(result);
+    expect(ok.time).toBe(5.25);
+    expect(ok.url).toContain("t=5.250");
+    expect(requestSeek).not.toHaveBeenCalled();
+    expect(wait).not.toHaveBeenCalled();
+  });
+
   it("captures where the playhead LANDED, not what was asked for", async () => {
     // The player clamps. Reporting the request would attach the wrong time to
     // the frame, and an agent judging motion would draw the wrong conclusion.

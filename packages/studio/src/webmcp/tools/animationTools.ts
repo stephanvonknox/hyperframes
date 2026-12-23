@@ -9,6 +9,7 @@
  */
 
 import type { DomEditSelection } from "../../components/editor/domEditingTypes";
+import type { StudioMotionPreset } from "../../components/editor/studioMotionTypes";
 import { toolFailure, type ToolFailure } from "../toolResult";
 import {
   dispatched,
@@ -21,11 +22,18 @@ import {
 export type GsapMethod = "to" | "from" | "set" | "fromTo";
 
 const METHODS: readonly GsapMethod[] = ["to", "from", "set", "fromTo"];
+const PRESETS: readonly StudioMotionPreset[] = ["fade-up", "slide-left", "scale-pop", "rotate-in"];
 
 export interface AnimationToolDeps extends TargetedWriteDeps {
   getAnimationsForSelection: (selection: DomEditSelection) => Promise<readonly { id: string }[]>;
   readPlayhead: () => { currentTime: number; duration: number; isPlaying: boolean };
-  addAnimation: (selection: DomEditSelection, method: GsapMethod) => Promise<boolean>;
+  addAnimation: (
+    selection: DomEditSelection,
+    method: GsapMethod,
+    preset?: StudioMotionPreset,
+    duration?: number,
+    stagger?: number,
+  ) => Promise<boolean>;
   updateAnimation: (
     selection: DomEditSelection,
     animationId: string,
@@ -67,14 +75,20 @@ function isRawGsapExpression(value: unknown): value is string {
 
 export interface StudioAddAnimationResult {
   method: GsapMethod;
-  /** Where it was inserted, which is the playhead, not a value you supplied. */
+  /** The target element's authored start, where the add handler inserts the tween. */
   insertedAtSeconds: number;
   dispatched: true;
 }
 
 export async function studioAddAnimation(
   deps: AnimationToolDeps,
-  input: { handle?: unknown; method?: unknown },
+  input: {
+    handle?: unknown;
+    method?: unknown;
+    preset?: unknown;
+    duration?: unknown;
+    stagger?: unknown;
+  },
   signal: AbortSignal = new AbortController().signal,
 ): Promise<StudioWriteResult<StudioAddAnimationResult>> {
   const method = METHODS.find((candidate) => candidate === input.method);
@@ -84,13 +98,40 @@ export async function studioAddAnimation(
       toolFailure("invalid", `method must be one of ${METHODS.join(", ")}`),
     );
   }
+  const preset =
+    input.preset === undefined
+      ? undefined
+      : PRESETS.find((candidate) => candidate === input.preset);
+  if (input.preset !== undefined && (!preset || method !== "fromTo")) {
+    return preDispatchFailure(
+      "add-animation",
+      toolFailure(
+        "invalid",
+        "preset requires method fromTo and must be one of the supported motion presets",
+      ),
+    );
+  }
+  const duration = input.duration === undefined ? undefined : Number(input.duration);
+  if (duration !== undefined && (!Number.isFinite(duration) || duration < 0.2 || duration > 30)) {
+    return preDispatchFailure(
+      "add-animation",
+      toolFailure("invalid", "duration must be between 0.2 and 30 seconds"),
+    );
+  }
+  const stagger = input.stagger === undefined ? undefined : Number(input.stagger);
+  if (stagger !== undefined && (!Number.isFinite(stagger) || stagger < 0 || stagger > 0.5)) {
+    return preDispatchFailure(
+      "add-animation",
+      toolFailure("invalid", "stagger must be between 0 and 0.5 seconds"),
+    );
+  }
   return runTargetedWrite(deps, {
     handle: input.handle,
     operation: "add-animation",
     signal,
     write: async (selection) => {
-      const { currentTime } = deps.readPlayhead();
-      const landed = await deps.addAnimation(selection, method);
+      const insertedAtSeconds = Number.parseFloat(selection.dataAttributes?.start ?? "0") || 0;
+      const landed = await deps.addAnimation(selection, method, preset, duration, stagger);
       if (!landed) {
         return toolFailure(
           "failed",
@@ -98,7 +139,7 @@ export async function studioAddAnimation(
           "The target may be stale. Call studio_look and try again with its current handle.",
         );
       }
-      return dispatched({ method, insertedAtSeconds: currentTime, dispatched: true }, false);
+      return dispatched({ method, insertedAtSeconds, dispatched: true }, false);
     },
   });
 }
@@ -279,6 +320,23 @@ export const STUDIO_ADD_ANIMATION_INPUT_SCHEMA = {
   properties: {
     handle: { type: "string", description: "A source-safe element handle from studio_look." },
     method: { type: "string", enum: METHODS, description: "The GSAP method to add." },
+    preset: {
+      type: "string",
+      enum: PRESETS,
+      description: "Studio motion preset. Requires method fromTo.",
+    },
+    duration: {
+      type: "number",
+      minimum: 0.2,
+      maximum: 30,
+      description: "Preset duration in seconds, clamped to the target clip.",
+    },
+    stagger: {
+      type: "number",
+      minimum: 0,
+      maximum: 0.5,
+      description: "Stagger for a multi-element selector.",
+    },
   },
   required: ["handle", "method"],
   additionalProperties: false,
@@ -286,8 +344,8 @@ export const STUDIO_ADD_ANIMATION_INPUT_SCHEMA = {
 
 export const STUDIO_ADD_ANIMATION_DESCRIPTION = [
   "Add a GSAP animation to one element using its source-safe handle from studio_look.",
-  "It is inserted AT THE PLAYHEAD, which this tool does not control: call studio_seek first",
-  "to choose when it starts. The result reports where the playhead actually was.",
+  "It is inserted at the target clip's authored start. To move it later, inspect its id and update its position.",
+  "Use method fromTo with a preset for a designed entrance, such as fade-up or scale-pop.",
   SETTLEMENT_NOTE,
   WRITE_RECEIPT_DESCRIPTION,
 ].join(" ");

@@ -27,6 +27,9 @@ studio_frame     {"time":2.4}                    -> capture the composition at 2
 ```
 
 The last one matters most. It is what lets an agent judge a change instead of guessing at it.
+For a read-only survey across several timestamps, pass
+`{"time":2.4,"preservePlayhead":true,"settleMs":0}` to capture a frame without moving the
+editor playhead. After writing a file, allow the first capture to settle before relying on it.
 
 ## Turning it on
 
